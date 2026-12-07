@@ -5,6 +5,8 @@ import { cn } from "@/lib/utils";
 import { Badge as ShadcnBadge } from "@/components/ui/base/badge";
 import { badgeVariants } from "@/components/ui/8bit/badge-variants";
 
+import "@/components/ui/8bit/styles/retro.css";
+
 export interface BitBadgeProps
   extends
     React.HTMLAttributes<HTMLDivElement>,
@@ -17,11 +19,13 @@ function Badge({
   className = "",
   font,
   variant,
+  asChild: _asChild,
   ...props
 }: BitBadgeProps) {
+  void _asChild;
   const color = badgeVariants({ variant, font });
 
-  const classes = className.split(" ");
+  const classes = className.trim().split(/\s+/).filter(Boolean);
 
   // visual classes for badge and sidebars
   const visualClasses = classes.filter(

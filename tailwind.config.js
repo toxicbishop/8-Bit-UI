@@ -20,6 +20,9 @@ export default {
       },
     },
     extend: {
+      borderWidth: {
+        6: "6px",
+      },
       fontFamily: {
         heading: ["'Press Start 2P'", "cursive"],
         body: ["'VT323'", "monospace"],
