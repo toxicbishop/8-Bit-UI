@@ -174,17 +174,14 @@ export function CardQuestGame({
 
       let unlockedRewardNames: string[] = [];
       if (won) {
-        const rewardIdsBox: { ids: string[] } = { ids: [] };
-        updateSave((prev) => {
-          const picked = pickBoosterUnlockIds(prev.unlockedCards, 2);
-          rewardIdsBox.ids = picked;
-          if (picked.length === 0) return prev;
-          return {
+        const picked = pickBoosterUnlockIds(saveRef.current.unlockedCards, 2);
+        if (picked.length > 0) {
+          updateSave((prev) => ({
             ...prev,
             unlockedCards: Array.from(new Set([...prev.unlockedCards, ...picked])),
-          };
-        });
-        unlockedRewardNames = rewardIdsBox.ids
+          }));
+        }
+        unlockedRewardNames = picked
           .map((id) => getCardById(id)?.name)
           .filter((name): name is string => Boolean(name));
       }
@@ -509,18 +506,18 @@ export function CardQuestGame({
       return;
     }
 
-    const unlockedBox: { ids: string[] } = { ids: [] };
-    updateSave((prev) => {
-      const picked = pickBoosterUnlockIds(prev.unlockedCards, BOOSTER_PACK_SIZE);
-      unlockedBox.ids = picked;
-      if (picked.length === 0) return prev;
-      return {
+    const picked = pickBoosterUnlockIds(
+      saveRef.current.unlockedCards,
+      BOOSTER_PACK_SIZE,
+    );
+    if (picked.length > 0) {
+      updateSave((prev) => ({
         ...prev,
         unlockedCards: Array.from(new Set([...prev.unlockedCards, ...picked])),
-      };
-    });
+      }));
+    }
 
-    const names = unlockedBox.ids
+    const names = picked
       .map((id) => getCardById(id)?.name)
       .filter((name): name is string => Boolean(name));
 
