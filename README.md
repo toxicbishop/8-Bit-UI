@@ -1,4 +1,4 @@
-# 8-Bit UI — 8-Bit Adventure Arcade
+# 8-Bit Adventure Arcade
 
 A retro-styled RPG dashboard and **15-game browser arcade** built with **React 19**, **TypeScript**, **Vite 8**, **Tailwind CSS**, and **[8bitcn/ui](https://8bitcn.com)** — featuring hybrid HTML5 Canvas + pixel-art UI mini-games, persistent `localStorage` hero progression, deterministic offline pixel avatars, CRT scanlines, and synthesized Web Audio chiptunes.
 
