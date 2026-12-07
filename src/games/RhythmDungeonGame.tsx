@@ -218,6 +218,7 @@ interface RhythmState {
   audioAnchorClockTime: number | null;
   lastObservedAudioNow: number;
   audioStallSec: number;
+  audioStalled: boolean;
   audioPulsePhase: number;
 }
 
@@ -309,8 +310,16 @@ function createInitialRhythm(maxHp: number, phase: Phase): RhythmState {
     audioAnchorClockTime: null,
     lastObservedAudioNow: 0,
     audioStallSec: 0,
+    audioStalled: false,
     audioPulsePhase: 0,
   };
+}
+
+function resetAudioClockSync(s: RhythmState) {
+  s.lastPerfSec = 0;
+  s.audioAnchorClockTime = null;
+  s.audioStallSec = 0;
+  s.audioStalled = false;
 }
 
 function setupFloor(s: RhythmState, floorIndex: number) {
@@ -330,11 +339,9 @@ function setupFloor(s: RhythmState, floorIndex: number) {
   s.floorTransitionTimer = 0;
   s.bannerText = `FLOOR ${floor.floor}: ${floor.name} (${floor.bpm} BPM)`;
   s.bannerTimer = 2.2;
-  s.lastPerfSec = 0;
   s.audioAnchorSongTime = 0;
-  s.audioAnchorClockTime = null;
   s.lastObservedAudioNow = 0;
-  s.audioStallSec = 0;
+  resetAudioClockSync(s);
 }
 
 function syncSongClock(s: RhythmState, audio: AudioApi): number {
@@ -344,15 +351,6 @@ function syncSongClock(s: RhythmState, audio: AudioApi): number {
     s.lastPerfSec > 0 ? Math.min(0.05, Math.max(0, perfSec - s.lastPerfSec)) : 0;
   s.lastPerfSec = perfSec;
 
-  if (clk.beatInterval > 0 && clk.now > 0) {
-    const raw = (clk.now - clk.startTime) / clk.beatInterval;
-    s.audioPulsePhase = raw - Math.floor(raw);
-  } else {
-    const beatSec = 60 / FLOORS[s.floorIndex].bpm;
-    const raw = s.songTime / beatSec;
-    s.audioPulsePhase = raw - Math.floor(raw);
-  }
-
   const prevTime = s.songTime;
 
   if (audio.enabled && clk.now > 0) {
@@ -361,28 +359,48 @@ function syncSongClock(s: RhythmState, audio: AudioApi): number {
       s.audioAnchorSongTime = s.songTime;
       s.lastObservedAudioNow = clk.now;
       s.audioStallSec = 0;
+      s.audioStalled = false;
       s.songTime += perfDelta;
     } else if (clk.now > s.lastObservedAudioNow) {
-      const target = s.audioAnchorSongTime + (clk.now - s.audioAnchorClockTime);
-      if (target - s.songTime > 0.08 || target < s.songTime) {
+      if (s.audioStalled) {
+        s.songTime += perfDelta;
         s.audioAnchorClockTime = clk.now;
         s.audioAnchorSongTime = s.songTime;
+        s.audioStalled = false;
       } else {
-        s.songTime = target;
+        const target = s.audioAnchorSongTime + (clk.now - s.audioAnchorClockTime);
+        if (target - s.songTime > 0.08 || target < s.songTime) {
+          s.audioAnchorClockTime = clk.now;
+          s.audioAnchorSongTime = s.songTime;
+        } else {
+          s.songTime = target;
+        }
       }
       s.lastObservedAudioNow = clk.now;
       s.audioStallSec = 0;
+    } else if (s.audioStalled) {
+      s.songTime += perfDelta;
     } else {
       s.audioStallSec += perfDelta;
       if (s.audioStallSec > 0.06) {
-        s.audioAnchorClockTime = null;
+        s.audioStalled = true;
         s.songTime += perfDelta;
       }
     }
   } else {
     s.audioAnchorClockTime = null;
     s.audioStallSec = 0;
+    s.audioStalled = false;
     s.songTime += perfDelta;
+  }
+
+  if (audio.enabled && clk.beatInterval > 0 && clk.now > 0 && !s.audioStalled) {
+    const raw = (clk.now - clk.startTime) / clk.beatInterval;
+    s.audioPulsePhase = raw - Math.floor(raw);
+  } else {
+    const beatSec = 60 / FLOORS[s.floorIndex].bpm;
+    const raw = s.songTime / beatSec;
+    s.audioPulsePhase = raw - Math.floor(raw);
   }
 
   return Math.max(0, s.songTime - prevTime);
@@ -810,8 +828,7 @@ export function RhythmDungeonGame({ perks, audio, onReward }: GameProps) {
     (lane: number) => {
       const s = stateRef.current;
       if (s.phase === "ready") {
-        s.lastPerfSec = 0;
-        s.audioAnchorClockTime = null;
+        resetAudioClockSync(s);
         s.phase = "playing";
         audio.play("click");
         syncHud(s);
@@ -947,12 +964,10 @@ export function RhythmDungeonGame({ perks, audio, onReward }: GameProps) {
       const s = stateRef.current;
       if (document.hidden && s.phase === "playing") {
         s.phase = "paused";
-        s.lastPerfSec = 0;
-        s.audioAnchorClockTime = null;
+        resetAudioClockSync(s);
         syncHud(s);
       } else if (!document.hidden && s.phase === "paused") {
-        s.lastPerfSec = 0;
-        s.audioAnchorClockTime = null;
+        resetAudioClockSync(s);
         s.phase = "playing";
         syncHud(s);
       }
@@ -1076,8 +1091,7 @@ export function RhythmDungeonGame({ perks, audio, onReward }: GameProps) {
   const handleCanvasPointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const s = stateRef.current;
     if (s.phase === "ready") {
-      s.lastPerfSec = 0;
-      s.audioAnchorClockTime = null;
+      resetAudioClockSync(s);
       s.phase = "playing";
       audio.play("click");
       syncHud(s);
@@ -1181,8 +1195,7 @@ export function RhythmDungeonGame({ perks, audio, onReward }: GameProps) {
               type="button"
               variant="outline"
               onClick={() => {
-                stateRef.current.lastPerfSec = 0;
-                stateRef.current.audioAnchorClockTime = null;
+                resetAudioClockSync(stateRef.current);
                 stateRef.current.phase = "playing";
                 syncHud(stateRef.current);
               }}
