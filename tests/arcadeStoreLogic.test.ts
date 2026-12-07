@@ -158,6 +158,36 @@ describe("arcadeStoreLogic", () => {
     assert.equal(save.hero.defense, defenseAfterFirstClear);
   });
 
+  it("applyGameReward sanitizes NaN, Infinity, and negative payloads without corrupting state or looping", () => {
+    const initial = createDefaultSave();
+
+    const nanResult = applyGameReward(initial, {
+      xp: Number.NaN,
+      gold: Number.POSITIVE_INFINITY,
+      score: Number.NEGATIVE_INFINITY,
+      gameId: "dungeon",
+      cleared: false,
+    });
+    assert.equal(nanResult.hero.level, initial.hero.level);
+    assert.equal(nanResult.hero.xp, initial.hero.xp);
+    assert.equal(nanResult.hero.gold, initial.hero.gold);
+    assert.equal(nanResult.records.dungeon.highScore, 0);
+    assert.equal(nanResult.records.dungeon.plays, 1);
+
+    const infXpResult = applyGameReward(initial, {
+      xp: Number.POSITIVE_INFINITY,
+      gold: -25,
+      score: Number.NaN,
+      gameId: "cave",
+      cleared: false,
+    });
+    assert.equal(infXpResult.hero.level, initial.hero.level);
+    assert.equal(infXpResult.hero.xp, 0);
+    assert.equal(infXpResult.hero.gold, initial.hero.gold);
+    assert.equal(infXpResult.records.cave.highScore, 0);
+    assert.equal(infXpResult.records.cave.plays, 1);
+  });
+
   it("getHeroPerks scales bounded bonuses from hero level and defense", () => {
     const low = createDefaultSave();
     assert.deepEqual(getHeroPerks(low), {

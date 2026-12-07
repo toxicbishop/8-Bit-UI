@@ -634,7 +634,7 @@ export function DungeonCrawlerGame({ perks, audio, onReward }: GameProps) {
         }
         return;
       }
-      if (event.key === " " || key === "j" || event.key === "enter") {
+      if (event.key === " " || key === "j" || key === "enter") {
         event.preventDefault();
         const s = stateRef.current;
         if (s.phase === "won" || s.phase === "lost") {

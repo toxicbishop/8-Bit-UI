@@ -634,7 +634,10 @@ export function PixelSwordArenaGame({ perks, audio, onReward }: GameProps) {
         triggerDash();
         return;
       }
-      if (event.key === "Enter" && stateRef.current.phase !== "playing") {
+      if (
+        event.key === "Enter" &&
+        (stateRef.current.phase === "ready" || stateRef.current.phase === "ended")
+      ) {
         event.preventDefault();
         restartGame(true);
       }
@@ -954,6 +957,7 @@ export function PixelSwordArenaGame({ perks, audio, onReward }: GameProps) {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const scaleX = CANVAS_W / rect.width;
     const scaleY = CANVAS_H / rect.height;
     const cx = (event.clientX - rect.left) * scaleX;

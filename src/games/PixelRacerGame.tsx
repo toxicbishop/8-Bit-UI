@@ -633,6 +633,7 @@ export function PixelRacerGame({ perks, audio, onReward }: GameProps) {
     }
     if (s.phase !== "playing") return;
     const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const x = ((event.clientX - rect.left) / rect.width) * CANVAS_W;
     const lane = Math.max(0, Math.min(2, Math.floor((x - SHOULDER_W) / LANE_W)));
     setLane(lane);

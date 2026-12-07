@@ -144,6 +144,11 @@ export function RetroPuzzleRoomGame({ perks, audio, onReward }: GameProps) {
   const [hasKey, setHasKey] = useState(false);
 
   const rewardedRef = useRef(false);
+  const audioRef = useRef(audio);
+
+  useEffect(() => {
+    audioRef.current = audio;
+  }, [audio]);
 
   // Run Room 1 Simon flash sequence cleanly when triggered
   useEffect(() => {
@@ -166,7 +171,7 @@ export function RetroPuzzleRoomGame({ perks, audio, onReward }: GameProps) {
       timers.push(
         window.setTimeout(() => {
           setFlashedTile(tile);
-          audio.play("puzzle");
+          audioRef.current.play("puzzle");
         }, startMs),
       );
       timers.push(
@@ -190,7 +195,7 @@ export function RetroPuzzleRoomGame({ perks, audio, onReward }: GameProps) {
         window.clearTimeout(id);
       }
     };
-  }, [audio, pattern, playTrigger, room]);
+  }, [pattern, playTrigger, room]);
 
   const startPatternPlayback = useCallback(() => {
     audio.play("click");
@@ -206,6 +211,7 @@ export function RetroPuzzleRoomGame({ perks, audio, onReward }: GameProps) {
       if (tile !== expected) {
         setMistakes((m) => m + 1);
         setPatternInput([]);
+        setPatternPhase("showing");
         audio.play("error");
         setStatusMessage("Wrong rune! Watch the sequence again.");
         setPlayTrigger((n) => n + 1);

@@ -949,9 +949,18 @@ export function RhythmDungeonGame({ perks, audio, onReward }: GameProps) {
         if (!event.repeat) hitLane(lane);
         return;
       }
-      if ((event.key === " " || event.key === "Enter") && stateRef.current.phase !== "playing") {
-        event.preventDefault();
-        restartGame(true);
+      if (event.key === " " || event.key === "Enter") {
+        const s = stateRef.current;
+        if (s.phase === "ready" || s.phase === "ended") {
+          event.preventDefault();
+          restartGame(true);
+        } else if (s.phase === "paused") {
+          event.preventDefault();
+          resetAudioClockSync(s);
+          s.phase = "playing";
+          audio.play("click");
+          syncHud(s);
+        }
       }
     },
     true,
@@ -1099,6 +1108,7 @@ export function RhythmDungeonGame({ perks, audio, onReward }: GameProps) {
     }
     if (s.phase !== "playing") return;
     const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const x = ((event.clientX - rect.left) / rect.width) * CANVAS_W;
     if (x >= HIGHWAY_X && x <= HIGHWAY_X + HIGHWAY_W) {
       const lane = Math.max(0, Math.min(3, Math.floor((x - HIGHWAY_X) / LANE_W)));

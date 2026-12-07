@@ -185,7 +185,7 @@ export function GameShell({
 
         <div className="flex items-center gap-2 border-2 border-foreground/30 bg-background/80 px-3 py-2 font-body text-base text-muted-foreground">
           <Gamepad2 className="size-4 shrink-0 text-primary" />
-          <span className="truncate">{controlsHint}</span>
+          <span className="min-w-0 break-words">{controlsHint}</span>
         </div>
       </CardHeader>
 

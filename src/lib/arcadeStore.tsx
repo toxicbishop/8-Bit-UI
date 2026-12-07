@@ -29,7 +29,7 @@ export interface ArcadeSaveContextValue {
   save: SaveData;
   perks: HeroPerks;
   achievements: AchievementStatus[];
-  addReward: (payload: RewardPayload) => void;
+  addReward: (payload: RewardPayload) => SaveData;
   spendGold: (amount: number) => boolean;
   updateSave: (updater: (prev: SaveData) => SaveData) => void;
   updateHeroName: (name: string) => boolean;
@@ -69,20 +69,21 @@ export function ArcadeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addReward = useCallback(
-    (payload: RewardPayload) => {
+    (payload: RewardPayload): SaveData => {
       const next = applyGameReward(saveRef.current, payload);
       saveRef.current = next;
       setSave(next);
       persistSave(getBrowserStorage(), next);
+      return next;
     },
     [],
   );
 
   const spendGold = useCallback(
     (amount: number): boolean => {
-      if (!Number.isFinite(amount) || amount <= 0) return false;
+      if (!Number.isFinite(amount)) return false;
       const cost = Math.floor(amount);
-      if (saveRef.current.hero.gold < cost) return false;
+      if (cost <= 0 || saveRef.current.hero.gold < cost) return false;
       commitSave({
         ...saveRef.current,
         hero: {

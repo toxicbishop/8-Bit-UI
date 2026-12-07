@@ -417,7 +417,8 @@ export function MonsterCatcherGame({
       const catches = catchesRef.current;
       const kills = defeatedRef.current;
       const uniqueCount = saveRef.current.monsters.length;
-      const isCleared = clearedOverride ?? uniqueCount >= MONSTER_CLEAR_COUNT;
+      const isCleared =
+        clearedOverride ?? (catches > 0 && uniqueCount >= MONSTER_CLEAR_COUNT);
 
       const xp = isCleared
         ? 45 + catches * 5 + kills * 3
@@ -532,7 +533,7 @@ export function MonsterCatcherGame({
             `${current.species.name}'s ${current.species.moveName} hit for ${dmg}! Your team fainted.`,
           );
           if (sessionScoreRef.current > 0) {
-            submitFinalReward();
+            submitFinalReward(false);
           }
         } else {
           setBattleLog(

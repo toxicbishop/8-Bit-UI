@@ -834,6 +834,7 @@ export function TowerDefenseGame({
 
   const upgradeSelectedTower = useCallback(() => {
     const s = stateRef.current;
+    if (s.phase === "won" || s.phase === "lost") return;
     const tower = s.towers.find((t) => t.plotIndex === s.selectedPlotIndex);
     if (!tower) return;
     const cost = towerUpgradeCost(tower);
@@ -859,6 +860,7 @@ export function TowerDefenseGame({
 
   const sellSelectedTower = useCallback(() => {
     const s = stateRef.current;
+    if (s.phase === "won" || s.phase === "lost") return;
     const idx = s.towers.findIndex((t) => t.plotIndex === s.selectedPlotIndex);
     if (idx < 0) return;
     const tower = s.towers[idx];
@@ -1249,6 +1251,7 @@ export function TowerDefenseGame({
 
   const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const cx = ((event.clientX - rect.left) / rect.width) * CANVAS_W;
     const cy = ((event.clientY - rect.top) / rect.height) * CANVAS_H;
     const col = Math.floor(cx / TILE);
@@ -1477,7 +1480,10 @@ export function TowerDefenseGame({
                   type="button"
                   size="sm"
                   disabled={
-                    selectedUpgradeCost === null || hud.runGold < selectedUpgradeCost
+                    selectedUpgradeCost === null ||
+                    hud.runGold < selectedUpgradeCost ||
+                    hud.phase === "won" ||
+                    hud.phase === "lost"
                   }
                   onClick={upgradeSelectedTower}
                 >
@@ -1490,6 +1496,7 @@ export function TowerDefenseGame({
                   type="button"
                   size="sm"
                   variant="destructive"
+                  disabled={hud.phase === "won" || hud.phase === "lost"}
                   onClick={sellSelectedTower}
                 >
                   <Trash2 className="size-4" /> [X] SELL (+{selectedSellValue}g)

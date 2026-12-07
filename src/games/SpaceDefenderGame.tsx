@@ -469,7 +469,10 @@ export function SpaceDefenderGame({ perks, audio, onReward }: GameProps) {
         }
         return;
       }
-      if (event.key === "Enter" && stateRef.current.phase !== "playing") {
+      if (
+        event.key === "Enter" &&
+        (stateRef.current.phase === "ready" || stateRef.current.phase === "ended")
+      ) {
         event.preventDefault();
         restartGame(true);
       }

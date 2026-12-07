@@ -298,7 +298,9 @@ export function CardQuestGame({
           saveRef.current.unlockedCards,
         )
           ? draftDeckRef.current
-          : [...DEFAULT_DECK];
+          : isValidDeck(saveRef.current.deck, saveRef.current.unlockedCards)
+            ? saveRef.current.deck
+            : [...DEFAULT_DECK];
 
         const advanced: CombatSession = {
           phase: "player_turn",

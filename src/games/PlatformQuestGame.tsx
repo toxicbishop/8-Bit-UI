@@ -893,9 +893,17 @@ export function PlatformQuestGame({ perks, audio, onReward }: GameProps) {
         }
         return;
       }
-      if (event.key === "Enter" && stateRef.current.phase !== "playing") {
-        event.preventDefault();
-        restartGame(true);
+      if (event.key === "Enter") {
+        const s = stateRef.current;
+        if (s.phase === "ready" || s.phase === "ended") {
+          event.preventDefault();
+          restartGame(true);
+        } else if (s.phase === "paused") {
+          event.preventDefault();
+          s.phase = "playing";
+          audio.play("click");
+          syncHud(s);
+        }
       }
     },
     true,

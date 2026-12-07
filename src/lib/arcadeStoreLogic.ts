@@ -429,9 +429,9 @@ export function getHeroPerks(save: SaveData): HeroPerks {
 }
 
 export function applyGameReward(save: SaveData, payload: RewardPayload): SaveData {
-  const xpGain = Math.max(0, Math.floor(payload.xp));
-  const goldGain = Math.max(0, Math.floor(payload.gold ?? 0));
-  const score = Math.max(0, Math.floor(payload.score ?? 0));
+  const xpGain = toFiniteInt(payload.xp, 0, 0);
+  const goldGain = toFiniteInt(payload.gold, 0, 0);
+  const score = toFiniteInt(payload.score, 0, 0);
 
   let nextXp = save.hero.xp + xpGain;
   let nextLevel = save.hero.level;

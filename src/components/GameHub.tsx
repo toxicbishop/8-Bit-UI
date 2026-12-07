@@ -21,7 +21,6 @@ import { GAMES, getGameById } from "@/games/registry";
 import { useArcadeSave } from "@/lib/arcadeStore";
 import {
   ACHIEVEMENTS,
-  applyGameReward,
   evaluateAchievements,
 } from "@/lib/arcadeStoreLogic";
 import type {
@@ -78,10 +77,15 @@ export function GameHub({
   const [filter, setFilter] = useState<FilterOption>("ALL");
   const [restartKey, setRestartKey] = useState(0);
   const announcedAchievementsRef = useRef<Set<string>>(new Set(save.achievements));
+  const lastLevelRef = useRef<number>(save.hero.level);
 
   useEffect(() => {
     announcedAchievementsRef.current = new Set(save.achievements);
   }, [save.achievements]);
+
+  useEffect(() => {
+    lastLevelRef.current = save.hero.level;
+  }, [save.hero.level]);
 
   const selectedGame = useMemo(() => getGameById(selectedGameId), [selectedGameId]);
   const { music, stopMusic } = audio;
@@ -106,13 +110,18 @@ export function GameHub({
 
   const handleReward = useCallback(
     (payload: RewardPayload) => {
-      const predicted = applyGameReward(save, payload);
-      addReward(payload);
+      const prevLevel = lastLevelRef.current;
+      const committed = addReward(payload);
+      lastLevelRef.current = committed.hero.level;
 
       const gameMeta = payload.gameId ? getGameById(payload.gameId) : undefined;
       const parts: string[] = [];
-      if (payload.xp > 0) parts.push(`+${payload.xp} XP`);
-      if (payload.gold && payload.gold > 0) parts.push(`+${payload.gold}G`);
+      if (payload.xp > 0 && Number.isFinite(payload.xp)) {
+        parts.push(`+${Math.floor(payload.xp)} XP`);
+      }
+      if (payload.gold && payload.gold > 0 && Number.isFinite(payload.gold)) {
+        parts.push(`+${Math.floor(payload.gold)}G`);
+      }
 
       if (payload.cleared && gameMeta) {
         onToast(
@@ -126,12 +135,12 @@ export function GameHub({
         );
       }
 
-      if (predicted.hero.level > save.hero.level) {
+      if (committed.hero.level > prevLevel) {
         audio.play("levelup");
-        onToast(`LEVEL UP! Hero reached Level ${predicted.hero.level}!`, "success");
+        onToast(`LEVEL UP! Hero reached Level ${committed.hero.level}!`, "success");
       }
 
-      for (const id of predicted.achievements) {
+      for (const id of committed.achievements) {
         if (!announcedAchievementsRef.current.has(id)) {
           announcedAchievementsRef.current.add(id);
           const def = ACHIEVEMENTS.find((a) => a.id === id);
@@ -141,7 +150,7 @@ export function GameHub({
         }
       }
     },
-    [addReward, audio, onToast, save],
+    [addReward, audio, onToast],
   );
 
   const handleUpdateSave = useCallback(
