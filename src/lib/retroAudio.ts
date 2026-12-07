@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AudioApi, MusicTrack, RetroSound } from "./arcadeTypes.ts";
 import {
   ALL_MUSIC_TRACKS,
@@ -215,5 +215,8 @@ export function useRetroAudio(initialEnabled = true): AudioApi {
     };
   }, []);
 
-  return { enabled, play, music, stopMusic, toggle, getAudioClock };
+  return useMemo(
+    () => ({ enabled, play, music, stopMusic, toggle, getAudioClock }),
+    [enabled, play, music, stopMusic, toggle, getAudioClock],
+  );
 }

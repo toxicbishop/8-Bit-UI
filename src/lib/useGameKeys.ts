@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type DependencyList } from "react";
 
 const IGNORED_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
@@ -19,10 +19,22 @@ export function shouldIgnoreKeyEvent(target: KeyEventTargetLike): boolean {
   return false;
 }
 
+export function isGameKeysEnabled(
+  enabledOrDeps?: boolean | DependencyList,
+  enabled?: boolean,
+): boolean {
+  if (typeof enabledOrDeps === "boolean") {
+    return enabledOrDeps;
+  }
+  return enabled ?? true;
+}
+
 export function useGameKeys(
   handler: (event: KeyboardEvent) => void,
-  enabled = true,
+  enabledOrDeps?: boolean | DependencyList,
+  enabled?: boolean,
 ): void {
+  const isEnabled = isGameKeysEnabled(enabledOrDeps, enabled);
   const handlerRef = useRef(handler);
 
   useEffect(() => {
@@ -30,12 +42,12 @@ export function useGameKeys(
   }, [handler]);
 
   useEffect(() => {
-    if (!enabled || typeof window === "undefined") return;
+    if (!isEnabled || typeof window === "undefined") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (shouldIgnoreKeyEvent(event.target)) return;
       handlerRef.current(event);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled]);
+  }, [isEnabled]);
 }

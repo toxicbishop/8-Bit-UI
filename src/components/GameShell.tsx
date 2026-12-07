@@ -26,7 +26,7 @@ export interface GameShellProps {
   clearTargetLabel?: string;
   bestScore?: number;
   cleared?: boolean;
-  audio: AudioApi;
+  audio?: AudioApi;
   onBack: () => void;
   onRestart: () => void;
   children: ReactNode;
@@ -117,7 +117,7 @@ export function GameShell({
               variant="outline"
               size="sm"
               onClick={() => {
-                audio.play("click");
+                audio?.play("click");
                 onBack();
               }}
             >
@@ -129,22 +129,24 @@ export function GameShell({
               variant="secondary"
               size="sm"
               onClick={() => {
-                audio.play("click");
+                audio?.play("click");
                 onRestart();
               }}
             >
               <RotateCcw className="size-4" />
               RESTART
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={audio.enabled ? "Mute sound" : "Unmute sound"}
-              onClick={() => audio.toggle()}
-            >
-              {audio.enabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-            </Button>
+            {audio && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={audio.enabled ? "Mute sound" : "Unmute sound"}
+                onClick={() => audio.toggle()}
+              >
+                {audio.enabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+              </Button>
+            )}
           </div>
         </div>
 

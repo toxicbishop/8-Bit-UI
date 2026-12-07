@@ -7,7 +7,11 @@ import {
   TRACK_PATTERNS,
   nextMusicTrackAfterToggle,
 } from "../src/lib/retroAudioTracks.ts";
-import { shouldIgnoreKeyEvent } from "../src/lib/useGameKeys.ts";
+import {
+  isGameKeysEnabled,
+  shouldIgnoreKeyEvent,
+  useGameKeys,
+} from "../src/lib/useGameKeys.ts";
 import type { RetroSound } from "../src/lib/arcadeTypes.ts";
 
 describe("retroAudioTracks", () => {
@@ -105,5 +109,26 @@ describe("shouldIgnoreKeyEvent", () => {
     assert.equal(shouldIgnoreKeyEvent({ tagName: "BUTTON" }), false);
     assert.equal(shouldIgnoreKeyEvent({ tagName: "DIV", isContentEditable: false }), false);
     assert.equal(shouldIgnoreKeyEvent(null), false);
+  });
+});
+
+describe("isGameKeysEnabled & useGameKeys signature", () => {
+  it("supports boolean enabled, DependencyList deps, and optional third enabled flag", () => {
+    assert.equal(isGameKeysEnabled(), true);
+    assert.equal(isGameKeysEnabled(true), true);
+    assert.equal(isGameKeysEnabled(false), false);
+    assert.equal(isGameKeysEnabled(["dep1", 2]), true);
+    assert.equal(isGameKeysEnabled(["dep1", 2], false), false);
+    assert.equal(isGameKeysEnabled(["dep1", 2], true), true);
+    assert.equal(isGameKeysEnabled(undefined, false), false);
+
+    // Verify both (handler, enabled) and (handler, deps, enabled) parameter contracts
+    const signatures: Array<Parameters<typeof useGameKeys>> = [
+      [() => {}],
+      [() => {}, true],
+      [() => {}, [1, "a"]],
+      [() => {}, [1, "a"], false],
+    ];
+    assert.equal(signatures.length, 4);
   });
 });
