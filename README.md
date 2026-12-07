@@ -3,6 +3,9 @@
 A retro-styled RPG dashboard and **15-game browser arcade** built with **React 19**, **TypeScript**, **Vite 8**, **Tailwind CSS**, and **[8bitcn/ui](https://8bitcn.com)** — featuring hybrid HTML5 Canvas + pixel-art UI mini-games, persistent `localStorage` hero progression, deterministic offline pixel avatars, CRT scanlines, and synthesized Web Audio chiptunes.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![CI](https://github.com/toxicbishop/8-Bit-UI/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/toxicbishop/8-Bit-UI/actions/workflows/ci.yml)
+[![Deploy](https://github.com/toxicbishop/8-Bit-UI/actions/workflows/deploy.yml/badge.svg?branch=master)](https://github.com/toxicbishop/8-Bit-UI/actions/workflows/deploy.yml)
+[![CodeQL](https://github.com/toxicbishop/8-Bit-UI/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/toxicbishop/8-Bit-UI/actions/workflows/codeql.yml)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
 [![TypeScript 5.9](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev)
