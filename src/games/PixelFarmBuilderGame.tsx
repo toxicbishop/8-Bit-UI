@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/8bit/badge";
 import { Button } from "@/components/ui/8bit/button";
 import { Progress } from "@/components/ui/8bit/progress";
 import type { FarmPlot, FarmUpgrades, GameProps } from "@/lib/arcadeTypes";
+import { useGameKeys } from "@/lib/useGameKeys";
 import {
   FARM_AREAS,
   FARM_CROPS,
@@ -31,6 +32,40 @@ function formatSecondsLeft(remainingMs: number): string {
   return `${secs}s`;
 }
 
+function movePlotCursor(
+  currentId: number,
+  dx: number,
+  dy: number,
+  unlockedAreas: number,
+): number {
+  const safeAreas = Math.max(1, unlockedAreas);
+  const maxPlotId = safeAreas * 9 - 1;
+  const clampedId = Math.max(0, Math.min(maxPlotId, currentId));
+  const area = Math.floor(clampedId / 9);
+  const local = clampedId % 9;
+  let row = Math.floor(local / 3);
+  let col = local % 3;
+  let nextArea = area;
+
+  if (dy !== 0) {
+    row = (row + dy + 3) % 3;
+  }
+  if (dx !== 0) {
+    const rawCol = col + dx;
+    if (rawCol < 0) {
+      col = 2;
+      nextArea = (area - 1 + safeAreas) % safeAreas;
+    } else if (rawCol > 2) {
+      col = 0;
+      nextArea = (area + 1) % safeAreas;
+    } else {
+      col = rawCol;
+    }
+  }
+
+  return nextArea * 9 + row * 3 + col;
+}
+
 export function PixelFarmBuilderGame({
   save,
   perks,
@@ -39,6 +74,7 @@ export function PixelFarmBuilderGame({
   updateSave,
 }: GameProps) {
   const [selectedCropId, setSelectedCropId] = useState<string>("turnip");
+  const [selectedPlotId, setSelectedPlotId] = useState<number>(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [sessionHarvested, setSessionHarvested] = useState(0);
   const [sessionCoinsEarned, setSessionCoinsEarned] = useState(0);
@@ -46,7 +82,17 @@ export function PixelFarmBuilderGame({
     "Select a seed (Turnips are always FREE!) and click Meadow soil to plant.",
   );
 
+  const saveRef = useRef(save);
+  const selectedCropIdRef = useRef<string>("turnip");
+  const selectedPlotIdRef = useRef<number>(0);
   const clearedSubmittedRef = useRef(save.records.farm.cleared);
+  const sessionHarvestedRef = useRef(0);
+  const sessionCoinsEarnedRef = useRef(0);
+  const bankingRef = useRef(false);
+
+  useEffect(() => {
+    saveRef.current = save;
+  }, [save]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -56,268 +102,418 @@ export function PixelFarmBuilderGame({
   }, []);
 
   const { farm } = save;
-  const selectedCrop = getCropById(selectedCropId) ?? FARM_CROPS[0];
+
+  const updateSelectedPlot = useCallback(
+    (nextOrUpdater: number | ((prev: number) => number)) => {
+      const next =
+        typeof nextOrUpdater === "function"
+          ? nextOrUpdater(selectedPlotIdRef.current)
+          : nextOrUpdater;
+      selectedPlotIdRef.current = next;
+      setSelectedPlotId(next);
+    },
+    [],
+  );
+
+  const selectCrop = useCallback(
+    (cropId: string, announce = false) => {
+      selectedCropIdRef.current = cropId;
+      setSelectedCropId(cropId);
+      audio.play("click");
+      if (announce) {
+        const crop = getCropById(cropId);
+        if (crop) {
+          setStatusMessage(`Selected ${crop.name} seeds (${crop.badgeText}).`);
+        }
+      }
+    },
+    [audio],
+  );
 
   const handlePlotClick = useCallback(
     (plot: FarmPlot) => {
-      if (plot.area >= farm.unlockedAreas) {
-        audio.play("error");
-        setStatusMessage("Unlock that area with Farm Coins first!");
-        return;
-      }
-
       const now = Date.now();
+      const activeCrop = getCropById(selectedCropIdRef.current) ?? FARM_CROPS[0];
 
-      // Empty plot -> plant selected seed
-      if (!plot.cropId) {
-        if (!canPlantCrop(farm.coins, selectedCrop.id)) {
-          audio.play("error");
-          setStatusMessage(
-            `Need ${selectedCrop.seedCost} Farm Coins for ${selectedCrop.name}. Turnips are FREE!`,
-          );
-          return;
+      type PlotActionOutcome =
+        | { kind: "noop" }
+        | { kind: "locked" }
+        | { kind: "no_coins"; cost: number; cropName: string }
+        | { kind: "planted"; cropName: string; autoWater: boolean }
+        | { kind: "watered" }
+        | { kind: "harvested"; cropName: string; payout: number }
+        | { kind: "growing"; remainingMs: number };
+
+      const outcomeBox: { current: PlotActionOutcome } = {
+        current: { kind: "noop" },
+      };
+
+      updateSave((prev) => {
+        const currentPlot = prev.farm.plots.find((p) => p.id === plot.id);
+        if (!currentPlot) return prev;
+
+        if (currentPlot.area >= prev.farm.unlockedAreas) {
+          outcomeBox.current = { kind: "locked" };
+          return prev;
         }
 
-        const autoWater = farm.upgrades.sprinkler;
-        updateSave((prev) => ({
-          ...prev,
-          farm: {
-            ...prev.farm,
-            coins: prev.farm.coins - selectedCrop.seedCost,
-            plots: prev.farm.plots.map((p) =>
-              p.id === plot.id
-                ? {
-                    ...p,
-                    cropId: selectedCrop.id,
-                    plantedAt: autoWater ? now : null,
-                    watered: autoWater,
-                  }
-                : p,
-            ),
-          },
-        }));
-        audio.play("plant");
-        setStatusMessage(
-          autoWater
-            ? `Planted ${selectedCrop.name} — Sprinkler watered it automatically!`
-            : `Planted ${selectedCrop.name}! Click again to water it.`,
+        // Empty plot -> plant selected seed
+        if (!currentPlot.cropId) {
+          if (!canPlantCrop(prev.farm.coins, activeCrop.id)) {
+            outcomeBox.current = {
+              kind: "no_coins",
+              cost: activeCrop.seedCost,
+              cropName: activeCrop.name,
+            };
+            return prev;
+          }
+
+          const autoWater = prev.farm.upgrades.sprinkler;
+          outcomeBox.current = {
+            kind: "planted",
+            cropName: activeCrop.name,
+            autoWater,
+          };
+          return {
+            ...prev,
+            farm: {
+              ...prev.farm,
+              coins: prev.farm.coins - activeCrop.seedCost,
+              plots: prev.farm.plots.map((p) =>
+                p.id === currentPlot.id
+                  ? {
+                      ...p,
+                      cropId: activeCrop.id,
+                      plantedAt: autoWater ? now : null,
+                      watered: autoWater,
+                    }
+                  : p,
+              ),
+            },
+          };
+        }
+
+        // Planted but unwatered -> water it
+        if (!currentPlot.watered) {
+          outcomeBox.current = { kind: "watered" };
+          return {
+            ...prev,
+            farm: {
+              ...prev.farm,
+              plots: prev.farm.plots.map((p) =>
+                p.id === currentPlot.id ? { ...p, watered: true, plantedAt: now } : p,
+              ),
+            },
+          };
+        }
+
+        // Check growth progress
+        const progress = getCropGrowthProgress(
+          currentPlot,
+          now,
+          prev.farm.upgrades.fertilizer,
         );
-        return;
-      }
+        if (progress >= 1) {
+          const crop = getCropById(currentPlot.cropId);
+          const payout = getCropHarvestValue(
+            currentPlot.cropId,
+            prev.farm.upgrades.goldenHoe,
+          );
+          outcomeBox.current = {
+            kind: "harvested",
+            cropName: crop?.name ?? "crop",
+            payout,
+          };
+          return {
+            ...prev,
+            farm: {
+              ...prev.farm,
+              coins: prev.farm.coins + payout,
+              plots: prev.farm.plots.map((p) =>
+                p.id === currentPlot.id
+                  ? { ...p, cropId: null, plantedAt: null, watered: false }
+                  : p,
+              ),
+            },
+          };
+        }
 
-      // Planted but unwatered -> water it
-      if (!plot.watered) {
-        updateSave((prev) => ({
-          ...prev,
-          farm: {
-            ...prev.farm,
-            plots: prev.farm.plots.map((p) =>
-              p.id === plot.id ? { ...p, watered: true, plantedAt: now } : p,
-            ),
-          },
-        }));
-        audio.play("splash");
-        setStatusMessage("Plot watered! Crop is now growing.");
-        return;
-      }
-
-      // Check growth progress
-      const progress = getCropGrowthProgress(plot, now, farm.upgrades.fertilizer);
-      if (progress >= 1) {
-        const crop = getCropById(plot.cropId);
-        const payout = getCropHarvestValue(plot.cropId, farm.upgrades.goldenHoe);
-        updateSave((prev) => ({
-          ...prev,
-          farm: {
-            ...prev.farm,
-            coins: prev.farm.coins + payout,
-            plots: prev.farm.plots.map((p) =>
-              p.id === plot.id
-                ? { ...p, cropId: null, plantedAt: null, watered: false }
-                : p,
-            ),
-          },
-        }));
-        setSessionHarvested((c) => c + 1);
-        setSessionCoinsEarned((c) => c + payout);
-        audio.play("coin");
-        setStatusMessage(
-          `Harvested ${crop?.name ?? "crop"} for +${payout} Farm Coins!`,
+        const totalMs = getCropGrowMs(currentPlot.cropId, prev.farm.upgrades.fertilizer);
+        const remainingMs = Math.max(
+          0,
+          totalMs - (now - (currentPlot.plantedAt ?? now)),
         );
-        return;
-      }
+        outcomeBox.current = { kind: "growing", remainingMs };
+        return prev;
+      });
 
-      const totalMs = getCropGrowMs(plot.cropId, farm.upgrades.fertilizer);
-      const remainingMs = Math.max(0, totalMs - (now - (plot.plantedAt ?? now)));
-      setStatusMessage(`Growing... ${formatSecondsLeft(remainingMs)} left.`);
+      const outcome = outcomeBox.current;
+      switch (outcome.kind) {
+        case "locked":
+          audio.play("error");
+          setStatusMessage("Unlock that area with Farm Coins first!");
+          break;
+        case "no_coins":
+          audio.play("error");
+          setStatusMessage(
+            `Need ${outcome.cost} Farm Coins for ${outcome.cropName}. Turnips are FREE!`,
+          );
+          break;
+        case "planted":
+          audio.play("plant");
+          setStatusMessage(
+            outcome.autoWater
+              ? `Planted ${outcome.cropName} — Sprinkler watered it automatically!`
+              : `Planted ${outcome.cropName}! Click again to water it.`,
+          );
+          break;
+        case "watered":
+          audio.play("splash");
+          setStatusMessage("Plot watered! Crop is now growing.");
+          break;
+        case "harvested":
+          bankingRef.current = false;
+          sessionHarvestedRef.current += 1;
+          sessionCoinsEarnedRef.current += outcome.payout;
+          setSessionHarvested(sessionHarvestedRef.current);
+          setSessionCoinsEarned(sessionCoinsEarnedRef.current);
+          audio.play("coin");
+          setStatusMessage(
+            `Harvested ${outcome.cropName} for +${outcome.payout} Farm Coins!`,
+          );
+          break;
+        case "growing":
+          setStatusMessage(`Growing... ${formatSecondsLeft(outcome.remainingMs)} left.`);
+          break;
+        case "noop":
+          break;
+      }
     },
-    [
-      audio,
-      farm.coins,
-      farm.unlockedAreas,
-      farm.upgrades.fertilizer,
-      farm.upgrades.goldenHoe,
-      farm.upgrades.sprinkler,
-      selectedCrop.id,
-      selectedCrop.name,
-      selectedCrop.seedCost,
-      updateSave,
-    ],
+    [audio, updateSave],
   );
 
   const waterAllUnlocked = useCallback(() => {
     const now = Date.now();
-    const unwateredCount = farm.plots.filter(
-      (p) => p.area < farm.unlockedAreas && p.cropId !== null && !p.watered,
-    ).length;
-    if (unwateredCount === 0) {
+    const wateredBox = { current: 0 };
+    updateSave((prev) => {
+      const count = prev.farm.plots.filter(
+        (p) => p.area < prev.farm.unlockedAreas && p.cropId !== null && !p.watered,
+      ).length;
+      if (count === 0) return prev;
+      wateredBox.current = count;
+      return {
+        ...prev,
+        farm: {
+          ...prev.farm,
+          plots: prev.farm.plots.map((p) =>
+            p.area < prev.farm.unlockedAreas && p.cropId !== null && !p.watered
+              ? { ...p, watered: true, plantedAt: now }
+              : p,
+          ),
+        },
+      };
+    });
+    if (wateredBox.current === 0) {
       setStatusMessage("All planted crops are already watered!");
       return;
     }
-    updateSave((prev) => ({
-      ...prev,
-      farm: {
-        ...prev.farm,
-        plots: prev.farm.plots.map((p) =>
-          p.area < prev.farm.unlockedAreas && p.cropId !== null && !p.watered
-            ? { ...p, watered: true, plantedAt: now }
-            : p,
-        ),
-      },
-    }));
     audio.play("splash");
-    setStatusMessage(`Watered ${unwateredCount} plot${unwateredCount > 1 ? "s" : ""}!`);
-  }, [audio, farm.plots, farm.unlockedAreas, updateSave]);
+    setStatusMessage(
+      `Watered ${wateredBox.current} plot${wateredBox.current > 1 ? "s" : ""}!`,
+    );
+  }, [audio, updateSave]);
 
   const harvestAllReady = useCallback(() => {
     const now = Date.now();
-    let totalPayout = 0;
-    let count = 0;
-    const readyIds = new Set<number>();
+    const harvestBox = { count: 0, payout: 0 };
 
-    for (const p of farm.plots) {
-      if (
-        p.area < farm.unlockedAreas &&
-        p.cropId &&
-        getCropGrowthProgress(p, now, farm.upgrades.fertilizer) >= 1
-      ) {
-        readyIds.add(p.id);
-        totalPayout += getCropHarvestValue(p.cropId, farm.upgrades.goldenHoe);
-        count += 1;
+    updateSave((prev) => {
+      let totalPayout = 0;
+      let count = 0;
+      const readyIds = new Set<number>();
+
+      for (const p of prev.farm.plots) {
+        if (
+          p.area < prev.farm.unlockedAreas &&
+          p.cropId &&
+          getCropGrowthProgress(p, now, prev.farm.upgrades.fertilizer) >= 1
+        ) {
+          readyIds.add(p.id);
+          totalPayout += getCropHarvestValue(p.cropId, prev.farm.upgrades.goldenHoe);
+          count += 1;
+        }
       }
-    }
 
-    if (count === 0) {
+      if (count === 0) return prev;
+
+      harvestBox.count = count;
+      harvestBox.payout = totalPayout;
+
+      return {
+        ...prev,
+        farm: {
+          ...prev.farm,
+          coins: prev.farm.coins + totalPayout,
+          plots: prev.farm.plots.map((p) =>
+            readyIds.has(p.id)
+              ? { ...p, cropId: null, plantedAt: null, watered: false }
+              : p,
+          ),
+        },
+      };
+    });
+
+    if (harvestBox.count === 0) {
       setStatusMessage("No crops are ready to harvest yet.");
       return;
     }
 
-    updateSave((prev) => ({
-      ...prev,
-      farm: {
-        ...prev.farm,
-        coins: prev.farm.coins + totalPayout,
-        plots: prev.farm.plots.map((p) =>
-          readyIds.has(p.id)
-            ? { ...p, cropId: null, plantedAt: null, watered: false }
-            : p,
-        ),
-      },
-    }));
-    setSessionHarvested((c) => c + count);
-    setSessionCoinsEarned((c) => c + totalPayout);
+    bankingRef.current = false;
+    sessionHarvestedRef.current += harvestBox.count;
+    sessionCoinsEarnedRef.current += harvestBox.payout;
+    setSessionHarvested(sessionHarvestedRef.current);
+    setSessionCoinsEarned(sessionCoinsEarnedRef.current);
     audio.play("coin");
-    setStatusMessage(`Harvested ${count} crops for +${totalPayout} Farm Coins!`);
-  }, [
-    audio,
-    farm.plots,
-    farm.unlockedAreas,
-    farm.upgrades.fertilizer,
-    farm.upgrades.goldenHoe,
-    updateSave,
-  ]);
+    setStatusMessage(
+      `Harvested ${harvestBox.count} crops for +${harvestBox.payout} Farm Coins!`,
+    );
+  }, [audio, updateSave]);
 
   const buyUpgrade = useCallback(
     (key: keyof FarmUpgrades, cost: number, label: string) => {
-      if (farm.upgrades[key]) return;
-      if (farm.coins < cost) {
+      const now = Date.now();
+      const resultBox: { current: "already_owned" | "insufficient" | "bought" } = {
+        current: "already_owned",
+      };
+
+      updateSave((prev) => {
+        if (prev.farm.upgrades[key]) {
+          resultBox.current = "already_owned";
+          return prev;
+        }
+        if (prev.farm.coins < cost) {
+          resultBox.current = "insufficient";
+          return prev;
+        }
+        resultBox.current = "bought";
+        return {
+          ...prev,
+          farm: {
+            ...prev.farm,
+            coins: prev.farm.coins - cost,
+            upgrades: {
+              ...prev.farm.upgrades,
+              [key]: true,
+            },
+            plots:
+              key === "sprinkler"
+                ? prev.farm.plots.map((p) =>
+                    p.cropId !== null && !p.watered
+                      ? { ...p, watered: true, plantedAt: p.plantedAt ?? now }
+                      : p,
+                  )
+                : prev.farm.plots,
+          },
+        };
+      });
+
+      if (resultBox.current === "already_owned") return;
+      if (resultBox.current === "insufficient") {
         audio.play("error");
         setStatusMessage(`Need ${cost} Farm Coins for ${label}.`);
         return;
       }
-      const now = Date.now();
-      updateSave((prev) => ({
-        ...prev,
-        farm: {
-          ...prev.farm,
-          coins: prev.farm.coins - cost,
-          upgrades: {
-            ...prev.farm.upgrades,
-            [key]: true,
-          },
-          plots:
-            key === "sprinkler"
-              ? prev.farm.plots.map((p) =>
-                  p.cropId !== null && !p.watered
-                    ? { ...p, watered: true, plantedAt: p.plantedAt ?? now }
-                    : p,
-                )
-              : prev.farm.plots,
-        },
-      }));
       audio.play("levelup");
       setStatusMessage(`${label} installed on your farm!`);
     },
-    [audio, farm.coins, farm.upgrades, updateSave],
+    [audio, updateSave],
   );
 
-  const unlockNextArea = (areaIndex: number, cost: number, areaName: string) => {
-    if (areaIndex !== farm.unlockedAreas) return;
-    if (farm.coins < cost) {
-      audio.play("error");
-      setStatusMessage(`Need ${cost} Farm Coins to unlock ${areaName}.`);
-      return;
-    }
+  const unlockNextArea = useCallback(
+    (areaIndex: number, cost: number, areaName: string) => {
+      const resultBox: {
+        status: "invalid_area" | "insufficient" | "unlocked";
+        nextAreas: number;
+        coinsAfter: number;
+      } = {
+        status: "invalid_area",
+        nextAreas: areaIndex + 1,
+        coinsAfter: 0,
+      };
 
-    const nextAreas = areaIndex + 1;
-    const coinsAfter = farm.coins - cost;
+      updateSave((prev) => {
+        if (areaIndex !== prev.farm.unlockedAreas) {
+          resultBox.status = "invalid_area";
+          return prev;
+        }
+        if (prev.farm.coins < cost) {
+          resultBox.status = "insufficient";
+          return prev;
+        }
 
-    updateSave((prev) => ({
-      ...prev,
-      farm: {
-        ...prev.farm,
-        coins: prev.farm.coins - cost,
-        unlockedAreas: Math.max(prev.farm.unlockedAreas, nextAreas),
-      },
-    }));
+        const nextAreas = areaIndex + 1;
+        const coinsAfter = prev.farm.coins - cost;
+        resultBox.status = "unlocked";
+        resultBox.nextAreas = nextAreas;
+        resultBox.coinsAfter = coinsAfter;
 
-    if (nextAreas >= 3 && !clearedSubmittedRef.current) {
-      clearedSubmittedRef.current = true;
-      const heroGoldReward = 40 + perks.bonusHp * 3;
-      audio.play("success");
-      setStatusMessage(
-        `ALL 3 FARM AREAS UNLOCKED! +65 Hero XP & +${heroGoldReward} Hero Gold!`,
-      );
-      onReward({
-        gameId: "farm",
-        score: Math.max(500, coinsAfter + sessionCoinsEarned + 350),
-        xp: 65,
-        gold: heroGoldReward,
-        cleared: true,
+        return {
+          ...prev,
+          farm: {
+            ...prev.farm,
+            coins: coinsAfter,
+            unlockedAreas: Math.max(prev.farm.unlockedAreas, nextAreas),
+          },
+        };
       });
-    } else {
-      audio.play("levelup");
-      setStatusMessage(`${areaName} unlocked! 9 more fertile plots ready.`);
-    }
-  };
 
-  const bankSessionScore = () => {
-    if (sessionHarvested <= 0) return;
-    const score = sessionCoinsEarned + farm.unlockedAreas * 120;
-    const xp = Math.min(35, 5 + sessionHarvested * 2);
-    const bonusGold = Math.min(18, Math.floor(sessionCoinsEarned / 40));
+      if (resultBox.status === "invalid_area") return;
+      if (resultBox.status === "insufficient") {
+        audio.play("error");
+        setStatusMessage(`Need ${cost} Farm Coins to unlock ${areaName}.`);
+        return;
+      }
+
+      if (resultBox.nextAreas >= 3 && !clearedSubmittedRef.current) {
+        clearedSubmittedRef.current = true;
+        const heroGoldReward = 40 + perks.bonusHp * 3;
+        audio.play("success");
+        setStatusMessage(
+          `ALL 3 FARM AREAS UNLOCKED! +65 Hero XP & +${heroGoldReward} Hero Gold!`,
+        );
+        onReward({
+          gameId: "farm",
+          score: Math.max(
+            500,
+            resultBox.coinsAfter + sessionCoinsEarnedRef.current + 350,
+          ),
+          xp: 65,
+          gold: heroGoldReward,
+          cleared: true,
+        });
+      } else {
+        audio.play("levelup");
+        setStatusMessage(`${areaName} unlocked! 9 more fertile plots ready.`);
+      }
+    },
+    [audio, onReward, perks.bonusHp, updateSave],
+  );
+
+  const bankSessionScore = useCallback(() => {
+    if (bankingRef.current || sessionHarvestedRef.current <= 0) return;
+    bankingRef.current = true;
+
+    const harvested = sessionHarvestedRef.current;
+    const coinsEarned = sessionCoinsEarnedRef.current;
+    sessionHarvestedRef.current = 0;
+    sessionCoinsEarnedRef.current = 0;
     setSessionHarvested(0);
     setSessionCoinsEarned(0);
+
+    const unlockedAreas = saveRef.current.farm.unlockedAreas;
+    const score = coinsEarned + unlockedAreas * 120;
+    const xp = Math.min(35, 5 + harvested * 2);
+    const bonusGold = Math.min(18, Math.floor(coinsEarned / 40));
     audio.play("success");
     setStatusMessage(`Market delivery logged! +${xp} Hero XP & +${bonusGold} Hero Gold.`);
     onReward({
@@ -325,9 +521,51 @@ export function PixelFarmBuilderGame({
       score,
       xp,
       gold: bonusGold,
-      cleared: farm.unlockedAreas >= 3,
+      cleared: unlockedAreas >= 3,
     });
-  };
+  }, [audio, onReward]);
+
+  useGameKeys(
+    (event) => {
+      const key = event.key.toLowerCase();
+      const unlockedAreas = saveRef.current.farm.unlockedAreas;
+
+      if (key === "arrowup" || key === "w") {
+        event.preventDefault();
+        updateSelectedPlot((prev) => movePlotCursor(prev, 0, -1, unlockedAreas));
+      } else if (key === "arrowdown" || key === "s") {
+        event.preventDefault();
+        updateSelectedPlot((prev) => movePlotCursor(prev, 0, 1, unlockedAreas));
+      } else if (key === "arrowleft" || key === "a") {
+        event.preventDefault();
+        updateSelectedPlot((prev) => movePlotCursor(prev, -1, 0, unlockedAreas));
+      } else if (key === "arrowright" || key === "d") {
+        event.preventDefault();
+        updateSelectedPlot((prev) => movePlotCursor(prev, 1, 0, unlockedAreas));
+      } else if (key === " " || key === "enter") {
+        event.preventDefault();
+        const maxPlotId = Math.max(1, unlockedAreas) * 9 - 1;
+        const targetId = Math.max(0, Math.min(maxPlotId, selectedPlotIdRef.current));
+        const targetPlot = saveRef.current.farm.plots.find((p) => p.id === targetId);
+        if (targetPlot) {
+          handlePlotClick(targetPlot);
+        }
+      } else if (key === "r") {
+        event.preventDefault();
+        waterAllUnlocked();
+      } else if (key === "h") {
+        event.preventDefault();
+        harvestAllReady();
+      } else if (key >= "1" && key <= "5") {
+        const crop = FARM_CROPS[Number(key) - 1];
+        if (crop) {
+          event.preventDefault();
+          selectCrop(crop.id, true);
+        }
+      }
+    },
+    true,
+  );
 
   const readyCount = farm.plots.filter(
     (p) =>
@@ -399,7 +637,7 @@ export function PixelFarmBuilderGame({
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {FARM_CROPS.map((crop) => {
+          {FARM_CROPS.map((crop, cropIdx) => {
             const affordable = canPlantCrop(farm.coins, crop.id);
             const active = selectedCropId === crop.id;
             const sellPreview = getCropHarvestValue(crop.id, farm.upgrades.goldenHoe);
@@ -408,10 +646,7 @@ export function PixelFarmBuilderGame({
               <button
                 key={crop.id}
                 type="button"
-                onClick={() => {
-                  setSelectedCropId(crop.id);
-                  audio.play("click");
-                }}
+                onClick={() => selectCrop(crop.id)}
                 className={`flex flex-col items-start gap-0.5 border-2 p-2 text-left transition-colors ${
                   active
                     ? "border-primary bg-primary/15"
@@ -425,7 +660,7 @@ export function PixelFarmBuilderGame({
                     className="font-heading text-[10px]"
                     style={{ color: crop.accentColor }}
                   >
-                    {crop.name}
+                    [{cropIdx + 1}] {crop.name}
                   </span>
                   <span className="font-heading text-[9px] text-amber-300">
                     {crop.badgeText}
@@ -485,12 +720,17 @@ export function PixelFarmBuilderGame({
                       ? Math.max(0, totalMs - (nowMs - plot.plantedAt))
                       : 0;
 
+                    const isSelectedPlot = plot.id === selectedPlotId;
+
                     return (
                       <button
                         key={plot.id}
                         type="button"
                         aria-label={`${area.name} plot ${(plot.id % 9) + 1}`}
-                        onClick={() => handlePlotClick(plot)}
+                        onClick={() => {
+                          updateSelectedPlot(plot.id);
+                          handlePlotClick(plot);
+                        }}
                         className={`relative flex aspect-square flex-col items-center justify-between border-2 p-1.5 text-center transition-transform active:scale-95 ${
                           isReady
                             ? "border-amber-300 bg-lime-950/70"
@@ -499,6 +739,10 @@ export function PixelFarmBuilderGame({
                                 ? "border-sky-400/70 bg-amber-950/60"
                                 : "border-amber-600/70 bg-amber-950/40"
                               : "border-foreground/30 bg-[#2a1d12] hover:border-lime-400/70"
+                        } ${
+                          isSelectedPlot
+                            ? "ring-2 ring-primary ring-offset-2 ring-offset-card"
+                            : ""
                         }`}
                       >
                         {!crop ? (
@@ -665,10 +909,15 @@ export function PixelFarmBuilderGame({
           </div>
         </div>
 
-        <p className="flex items-center gap-1.5 font-body text-sm text-muted-foreground">
-          <Shovel className="size-3.5 text-lime-300" />
-          Farm Coins are separate from Hero Gold — Turnip seeds are always free so you can never run dry.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-foreground/15 pt-2 font-body text-sm text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <Shovel className="size-3.5 text-lime-300" />
+            Farm Coins are separate from Hero Gold — Turnip seeds are always free so you can never run dry.
+          </span>
+          <span>
+            Keys: Arrows/WASD Move • Space/Enter Act • 1–5 Seed • R Water All • H Harvest
+          </span>
+        </div>
       </div>
     </div>
   );

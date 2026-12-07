@@ -403,10 +403,17 @@ export function FishingFrenzyGame({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rewardedRef = useRef(false);
   const saveRef = useRef(save);
+  const gearRef = useRef(save.fishingGear);
+  const purchasingGearRef = useRef(false);
 
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
+
+  useEffect(() => {
+    gearRef.current = save.fishingGear;
+    purchasingGearRef.current = false;
+  }, [save.fishingGear]);
 
   const simRef = useRef<SimState>({
     roundPhase: "ready",
@@ -706,37 +713,43 @@ export function FishingFrenzyGame({
   const lureUpgradeCost = lureLevel < MAX_GEAR_LEVEL ? lureLevel * 25 : null;
   const shopOpen = hud.roundPhase !== "playing";
 
-  const buyRodUpgrade = () => {
-    if (!shopOpen || rodUpgradeCost === null) return;
-    if (!spendGold(rodUpgradeCost)) {
-      audio.play("error");
-      return;
-    }
-    audio.play("coin");
-    updateSave((prev) => ({
-      ...prev,
-      fishingGear: {
-        ...prev.fishingGear,
-        rodLevel: Math.min(MAX_GEAR_LEVEL, prev.fishingGear.rodLevel + 1),
-      },
-    }));
-  };
+  const buyGearUpgrade = useCallback(
+    (kind: "rod" | "lure") => {
+      if (simRef.current.roundPhase === "playing" || purchasingGearRef.current) return;
+      const currentLevel =
+        kind === "rod" ? gearRef.current.rodLevel : gearRef.current.lureLevel;
+      if (currentLevel >= MAX_GEAR_LEVEL) return;
 
-  const buyLureUpgrade = () => {
-    if (!shopOpen || lureUpgradeCost === null) return;
-    if (!spendGold(lureUpgradeCost)) {
-      audio.play("error");
-      return;
-    }
-    audio.play("coin");
-    updateSave((prev) => ({
-      ...prev,
-      fishingGear: {
-        ...prev.fishingGear,
-        lureLevel: Math.min(MAX_GEAR_LEVEL, prev.fishingGear.lureLevel + 1),
-      },
-    }));
-  };
+      const cost = currentLevel * (kind === "rod" ? 20 : 25);
+      purchasingGearRef.current = true;
+      if (!spendGold(cost)) {
+        purchasingGearRef.current = false;
+        audio.play("error");
+        return;
+      }
+
+      const nextLevel = Math.min(MAX_GEAR_LEVEL, currentLevel + 1);
+      gearRef.current =
+        kind === "rod"
+          ? { ...gearRef.current, rodLevel: nextLevel }
+          : { ...gearRef.current, lureLevel: nextLevel };
+      audio.play("coin");
+      updateSave((prev) => ({
+        ...prev,
+        fishingGear: {
+          ...prev.fishingGear,
+          ...(kind === "rod"
+            ? { rodLevel: Math.min(MAX_GEAR_LEVEL, prev.fishingGear.rodLevel + 1) }
+            : { lureLevel: Math.min(MAX_GEAR_LEVEL, prev.fishingGear.lureLevel + 1) }),
+        },
+      }));
+    },
+    [audio, spendGold, updateSave],
+  );
+
+  const buyRodUpgrade = () => buyGearUpgrade("rod");
+
+  const buyLureUpgrade = () => buyGearUpgrade("lure");
 
   const totalFishCaught = Object.values(save.fish).reduce((sum, count) => sum + count, 0);
   const speciesDiscovered = Object.keys(save.fish).length;
