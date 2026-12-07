@@ -1,337 +1,497 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Coins,
+  Gamepad2,
+  Package,
+  Settings,
+  Shield,
+  Sparkles,
+  Trophy,
+  User,
+} from "lucide-react";
+import { InventoryModal, SettingsModal } from "@/components/ArcadeModals";
+import { GameHub } from "@/components/GameHub";
+import { PixelAvatar } from "@/components/PixelAvatar";
+import { Badge } from "@/components/ui/8bit/badge";
 import { Button } from "@/components/ui/8bit/button";
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/8bit/card";
+import { HealthBar } from "@/components/ui/8bit/health-bar";
 import { Input } from "@/components/ui/8bit/input";
-import { Badge } from "@/components/ui/8bit/badge";
-import { useState } from "react";
-import {
-  Trophy,
-  Sword,
-  Shield,
-  Heart,
-  Zap,
-  Gamepad2,
-  Settings,
-  User,
-  Loader2
-} from "lucide-react";
+import { XpBar } from "@/components/ui/8bit/xp-bar";
+import { GAMES } from "@/games/registry";
+import { ArcadeProvider, useArcadeSave } from "@/lib/arcadeStore";
+import type { AudioApi, GameId } from "@/lib/arcadeTypes";
+import { useRetroAudio } from "@/lib/retroAudio";
+import { cn } from "@/lib/utils";
 
-export default function App() {
-  const [nameInput, setNameInput] = useState("Hero");
-  const [name, setName] = useState("Hero");
-  const [level, setLevel] = useState(1);
-  const [health, setHealth] = useState(85);
-  const [experience, setExperience] = useState(65);
-  const [defense, setDefense] = useState(10);
-  
-  const [isMatching, setIsMatching] = useState(false);
-  const [toasts, setToasts] = useState<{id: number, msg: string, type: string}[]>([]);
+type ToastType = "info" | "success" | "warning" | "error";
 
-  // Toast Notification Helper
-  const showToast = (msg: string, type: 'info' | 'success' | 'warning' | 'error' = 'info') => {
-    const id = Date.now();
-    setToasts(prev => [...prev, { id, msg, type }]);
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, 3000);
-  };
+interface ToastItem {
+  id: number;
+  message: string;
+  type: ToastType;
+}
 
-  // Level Up Helper
-  const addExperience = (amount: number) => {
-    setExperience(prev => {
-      const newExp = prev + amount;
-      if (newExp >= 100) {
-        setLevel(l => l + 1);
-        setHealth(100);
-        setTimeout(() => showToast("LEVEL UP! Health fully restored.", "success"), 0);
-        return newExp - 100;
+function ArcadeShell() {
+  const {
+    save,
+    perks,
+    achievements,
+    updateHeroName,
+    toggleSound,
+    toggleCrt,
+    resetSave,
+  } = useArcadeSave();
+
+  const rawAudio = useRetroAudio(save.settings.soundEnabled);
+
+  const [selectedGameId, setSelectedGameId] = useState<GameId | null>(null);
+  const [nameInput, setNameInput] = useState(save.hero.name);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const toastTimersRef = useRef<number[]>([]);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = useCallback((message: string, type: ToastType = "info") => {
+    const id = Date.now() + Math.random();
+    setToasts((current) => [...current.slice(-4), { id, message, type }]);
+    const timerId = window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+      toastTimersRef.current = toastTimersRef.current.filter((t) => t !== timerId);
+    }, 3200);
+    toastTimersRef.current.push(timerId);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of toastTimersRef.current) {
+        window.clearTimeout(timerId);
       }
-      return newExp;
-    });
-  };
+      toastTimersRef.current = [];
+    };
+  }, []);
 
-  // Button Handlers
+  const handleToggleSound = useCallback(() => {
+    rawAudio.toggle();
+    toggleSound();
+  }, [rawAudio, toggleSound]);
+
+  const audio: AudioApi = useMemo(
+    () => ({
+      enabled: rawAudio.enabled,
+      play: rawAudio.play,
+      music: rawAudio.music,
+      stopMusic: rawAudio.stopMusic,
+      toggle: handleToggleSound,
+      getAudioClock: rawAudio.getAudioClock,
+    }),
+    [handleToggleSound, rawAudio],
+  );
+
+  const clearedCount = useMemo(
+    () => GAMES.filter((game) => save.records[game.id]?.cleared).length,
+    [save.records],
+  );
+
+  const totalPlays = useMemo(
+    () => GAMES.reduce((sum, game) => sum + (save.records[game.id]?.plays ?? 0), 0),
+    [save.records],
+  );
+
+  const unlockedAchievementCount = useMemo(
+    () => achievements.filter((a) => a.unlocked).length,
+    [achievements],
+  );
+
+  const nextQuest = useMemo(
+    () => GAMES.find((game) => !save.records[game.id]?.cleared) ?? GAMES[0],
+    [save.records],
+  );
+
   const handleUpdateProfile = () => {
     if (!nameInput.trim()) {
+      audio.play("error");
       showToast("Name cannot be empty!", "error");
       return;
     }
-    setName(nameInput);
-    showToast(`Profile name updated to ${nameInput}`, "success");
+    const ok = updateHeroName(nameInput);
+    if (ok) {
+      audio.play("success");
+      showToast(`Profile name updated to ${nameInput.trim().slice(0, 24)}`, "success");
+    }
   };
 
-  const handleQuickMatch = () => {
-    if (isMatching) return;
-    if (health <= 0) {
-      showToast("You are too weak to fight! Heal first.", "error");
-      return;
-    }
-    
-    setIsMatching(true);
-    showToast("Searching for opponent...", "info");
-    
-    setTimeout(() => {
-      setIsMatching(false);
-      const won = Math.random() > 0.4; // 60% win rate
-      if (won) {
-        showToast("Match Won! +25 XP", "success");
-        addExperience(25);
-        setHealth(prev => Math.max(0, prev - 10));
-      } else {
-        showToast("Match Lost! You took heavy damage.", "error");
-        setHealth(prev => Math.max(0, prev - 35));
-      }
-    }, 2000);
+  const handleGoArcade = () => {
+    audio.play("click");
+    setSelectedGameId(null);
   };
 
-  const handleTrainDefense = () => {
-    if (health <= 10) {
-      showToast("Too exhausted to train.", "error");
-      return;
-    }
-    setDefense(prev => prev + 5);
-    setHealth(prev => Math.max(0, prev - 10));
-    showToast(`Defense increased to ${defense + 5}! (-10 HP)`, "success");
+  const handleOpenProfile = () => {
+    audio.play("click");
+    setSelectedGameId(null);
+    window.requestAnimationFrame(() => {
+      nameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      nameInputRef.current?.focus();
+    });
   };
 
-  const handleEnterCave = () => {
-    if (level < 5) {
-      showToast("You must be Level 5 to enter the Dragon Cave!", "warning");
-      return;
+  const handleResetSave = () => {
+    if (!rawAudio.enabled) {
+      rawAudio.toggle();
     }
-    if (health < 50) {
-      showToast("You need at least 50 HP to survive the cave!", "error");
-      return;
-    }
-    showToast("You survived the Dragon Cave! +80 XP", "success");
-    setHealth(prev => Math.max(0, prev - 45));
-    addExperience(80);
+    resetSave();
+    setNameInput("Hero");
+    setSelectedGameId(null);
+    showToast("Save data reset to fresh adventure.", "warning");
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground p-4 md:p-8 font-body crt selection:bg-primary selection:text-white">
-      {/* Toast Container */}
-      <div className="fixed top-4 right-4 z-50 space-y-2 pointer-events-none">
-        {toasts.map(toast => (
-          <div key={toast.id} className={`p-4 border-4 bg-background pixel-shadow-primary animate-in slide-in-from-right-8 fade-in duration-300 font-heading text-sm ${
-            toast.type === 'error' ? 'text-destructive border-destructive pixel-shadow-accent' :
-            toast.type === 'success' ? 'text-accent border-accent pixel-shadow-accent' :
-            toast.type === 'warning' ? 'text-yellow-500 border-yellow-500 pixel-shadow-primary' :
-            'text-primary border-primary pixel-shadow-primary'
-          }`}>
-            {toast.msg}
+    <div
+      className={cn(
+        save.settings.crtEnabled && "crt",
+        "min-h-screen overflow-x-hidden bg-background p-3 font-body text-foreground selection:bg-primary selection:text-white sm:p-4 md:p-6",
+      )}
+    >
+      <div
+        className="fixed right-3 top-3 z-50 w-[min(24rem,calc(100vw-1.5rem))] space-y-2"
+        aria-live="polite"
+      >
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={cn(
+              "break-words border-4 bg-background p-3 font-heading text-xs sm:p-4 sm:text-sm",
+              toast.type === "error"
+                ? "border-destructive text-destructive"
+                : toast.type === "success"
+                  ? "border-accent text-accent"
+                  : toast.type === "warning"
+                    ? "border-yellow-500 text-yellow-500"
+                    : "border-primary text-primary",
+            )}
+          >
+            {toast.message}
           </div>
         ))}
       </div>
 
-      {/* Navigation Header */}
-      <header className="max-w-6xl mx-auto flex items-center justify-between mb-12 border-b-4 border-foreground/20 pb-4">
-        <div className="flex items-center gap-4 hover:animate-glitch">
-          <Gamepad2 className="size-8 text-primary animate-pulse" />
-          <h1 className="text-xl md:text-3xl font-heading text-primary pixel-shadow-primary tracking-tighter">
+      <header className="mx-auto mb-8 flex max-w-6xl flex-wrap items-center justify-between gap-3 border-b-4 border-foreground/20 pb-4 sm:mb-10">
+        <button
+          type="button"
+          onClick={handleGoArcade}
+          className="flex min-w-0 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Gamepad2 className="size-7 shrink-0 text-primary sm:size-8" />
+          <h1 className="truncate font-heading text-lg tracking-tighter text-primary sm:text-xl md:text-3xl">
             8-BIT ADVENTURE
           </h1>
-        </div>
-        <nav className="hidden md:flex items-center gap-6 text-xl uppercase tracking-wider font-body">
-          <a href="#" onClick={(e) => { e.preventDefault(); showToast("Quests feature coming soon!"); }} className="hover:text-primary transition-colors hover:pixel-shadow-primary">
-            Quests
-          </a>
-          <a href="#" onClick={(e) => { e.preventDefault(); showToast("Inventory is empty."); }} className="hover:text-secondary transition-colors hover:pixel-shadow-secondary">
+        </button>
+
+        <nav
+          aria-label="Primary navigation"
+          className="flex flex-wrap items-center gap-3 font-body text-lg uppercase tracking-wider sm:gap-5 sm:text-xl"
+        >
+          <button
+            type="button"
+            onClick={handleGoArcade}
+            className="hover:text-primary focus-visible:outline-none focus-visible:underline"
+          >
+            Arcade
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              audio.play("click");
+              setInventoryOpen(true);
+            }}
+            className="flex items-center gap-1.5 hover:text-secondary focus-visible:outline-none focus-visible:underline"
+          >
+            <Package className="size-4" />
             Inventory
-          </a>
-          <a href="#" onClick={(e) => { e.preventDefault(); showToast("Not enough gold for the shop!"); }} className="hover:text-accent transition-colors hover:pixel-shadow-accent">
-            Shop
-          </a>
-          <Badge variant="default" className="animate-bounce bg-primary text-primary-foreground text-lg border-2 border-primary-foreground pixel-shadow-primary">
-            NEW DLC
+          </button>
+          <Badge className="border-2 border-primary-foreground bg-primary text-xs text-primary-foreground sm:text-sm">
+            {clearedCount} / 15 CLEARED
           </Badge>
         </nav>
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => showToast("Profile Menu Opened")} className="arcade-btn hover:text-secondary">
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Open profile"
+            onClick={handleOpenProfile}
+          >
             <User className="size-6" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={() => showToast("Settings Menu Opened")} className="arcade-btn hover:text-accent">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Open settings"
+            onClick={() => {
+              audio.play("click");
+              setSettingsOpen(true);
+            }}
+          >
             <Settings className="size-6" />
           </Button>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Profile Section */}
-        <aside className="lg:col-span-4 space-y-6">
-          <Card className="bg-card border-4 border-foreground pixel-shadow-secondary">
-            <CardHeader className="text-center">
-              <div className="mx-auto w-32 h-32 bg-secondary/20 p-2 mb-4 relative border-4 border-secondary">
-                <img
-                  src={`https://api.dicebear.com/9.x/pixel-art/svg?seed=${encodeURIComponent(name)}`}
-                  alt="Avatar"
-                  className="w-full h-full pixelated"
-                />
-                <div className="absolute -bottom-4 -right-4 bg-secondary text-secondary-foreground px-3 py-1 text-lg font-heading border-2 border-foreground pixel-shadow-secondary">
-                  LVL {level}
+      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 xl:grid-cols-12 xl:gap-8">
+        <aside className="space-y-6 xl:col-span-4">
+          <Card className="min-w-0 border-4 border-foreground pixel-shadow-secondary">
+            <CardHeader className="min-w-0 text-center">
+              <div className="relative mx-auto mb-4 h-32 w-32 border-4 border-secondary bg-secondary/20 p-1.5">
+                <PixelAvatar name={save.hero.name} />
+                <div className="absolute -bottom-4 -right-4 border-2 border-foreground bg-secondary px-3 py-1 font-heading text-sm text-secondary-foreground sm:text-base">
+                  LVL {save.hero.level}
                 </div>
               </div>
-              <CardTitle className="text-xl font-heading text-secondary mt-4">{name}</CardTitle>
-              <CardDescription className="text-lg font-body mt-2">
+              <CardTitle className="mt-4 break-words font-heading text-xl text-secondary">
+                {save.hero.name}
+              </CardTitle>
+              <CardDescription className="mt-2 break-words text-lg">
                 Paladin of the Digital Realm
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="space-y-2">
-                <div className="flex justify-between text-xl font-body uppercase">
+
+            <CardContent className="space-y-5">
+              <div>
+                <div className="mb-2 flex justify-between text-xl uppercase">
                   <span className="text-primary">Health</span>
-                  <span>{health}/100</span>
+                  <span>
+                    {save.hero.hp}/{save.hero.maxHp}
+                  </span>
                 </div>
-                <div className="h-6 bg-background border-4 border-foreground relative">
-                  <div
-                    className="h-full bg-primary pixel-bar-fill transition-all duration-300"
-                    style={{ width: `${health}%` }}
-                  />
-                </div>
+                <HealthBar
+                  value={save.hero.hp}
+                  max={save.hero.maxHp}
+                  variant="retro"
+                  className="h-5"
+                  progressBg="bg-primary"
+                />
               </div>
-              <div className="space-y-2">
-                <div className="flex justify-between text-xl font-body uppercase">
+
+              <div>
+                <div className="mb-2 flex justify-between text-xl uppercase">
                   <span className="text-accent">Experience</span>
-                  <span>{experience}%</span>
+                  <span>{save.hero.xp}/100 XP</span>
                 </div>
-                <div className="h-6 bg-background border-4 border-foreground relative">
-                  <div 
-                    className="h-full bg-accent pixel-bar-fill transition-all duration-300" 
-                    style={{ width: `${experience}%` }} 
-                  />
+                <XpBar
+                  value={save.hero.xp}
+                  max={100}
+                  variant="retro"
+                  className="h-5"
+                  progressBg="bg-accent"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 border-t-2 border-foreground/20 pt-3">
+                <div className="border-2 border-foreground/25 bg-background/70 p-2.5">
+                  <span className="flex items-center gap-1.5 font-heading text-[10px] text-secondary">
+                    <Shield className="size-3.5" />
+                    DEFENSE
+                  </span>
+                  <p className="mt-1 font-heading text-sm text-foreground">
+                    {save.hero.defense}
+                  </p>
+                </div>
+
+                <div className="border-2 border-foreground/25 bg-background/70 p-2.5">
+                  <span className="flex items-center gap-1.5 font-heading text-[10px] text-yellow-400">
+                    <Coins className="size-3.5" />
+                    GOLD
+                  </span>
+                  <p className="mt-1 font-heading text-sm text-yellow-300">
+                    {save.hero.gold}G
+                  </p>
                 </div>
               </div>
-              <div className="space-y-2">
-                <div className="flex justify-between text-xl font-body uppercase">
-                  <span className="text-secondary">Defense</span>
-                  <span>{defense}</span>
+
+              <div className="border-2 border-secondary/40 bg-secondary/10 p-3">
+                <p className="font-heading text-[10px] text-secondary">ACTIVE HERO PERKS</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Badge variant="outline" className="border-primary/60 text-[10px] text-primary">
+                    +{perks.bonusHp} HP
+                  </Badge>
+                  <Badge variant="outline" className="border-accent/60 text-[10px] text-accent">
+                    -{perks.damageReduction} DMG
+                  </Badge>
+                  <Badge variant="outline" className="border-secondary/60 text-[10px] text-secondary">
+                    +{perks.startingBlock} BLK
+                  </Badge>
                 </div>
               </div>
             </CardContent>
-            <CardFooter className="flex gap-4">
-              <Button
-                onClick={() => {
-                  if (health >= 100) {
-                    showToast("Health is already full!", "info");
-                  } else {
-                    setHealth(Math.min(100, health + 25));
-                    showToast("Healed for 25 HP!", "success");
-                  }
-                }}
-                className="flex-1 text-sm font-heading py-4 bg-primary text-primary-foreground border-4 border-foreground arcade-btn hover:bg-primary/90 pixel-shadow-primary"
-              >
-                <Heart className="size-4 mr-2" /> HEAL
-              </Button>
-              <Button
-                onClick={() => {
-                  addExperience(25);
-                  showToast("Gained 25 XP via cheat code!", "warning");
-                }}
-                className="flex-1 text-sm font-heading py-4 bg-secondary text-secondary-foreground border-4 border-foreground arcade-btn hover:bg-secondary/90 pixel-shadow-secondary"
-              >
-                <Zap className="size-4 mr-2" /> XP HACK
-              </Button>
-            </CardFooter>
           </Card>
 
-          <Card className="bg-card border-4 border-foreground pixel-shadow-accent">
-            <CardHeader>
-              <CardTitle className="text-lg font-heading text-accent flex items-center gap-2">
-                <Trophy className="size-5" /> RECENT ACHIEVEMENTS
+          <Card className="min-w-0 border-4 border-foreground pixel-shadow-accent">
+            <CardHeader className="min-w-0">
+              <CardTitle className="flex min-w-0 flex-wrap items-center justify-between gap-2 break-words font-heading text-base text-accent sm:text-lg">
+                <span className="flex items-center gap-2">
+                  <Trophy className="size-5 shrink-0" />
+                  ACHIEVEMENTS
+                </span>
+                <span className="font-heading text-xs">
+                  {unlockedAchievementCount}/{achievements.length}
+                </span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="grid grid-cols-4 gap-4">
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <div
-                  key={i}
-                  onClick={() => showToast(i < 4 ? `Achievement #${i} details...` : `Achievement Locked!`, i < 4 ? "info" : "warning")}
-                  className={`aspect-square bg-background border-4 border-accent/50 flex items-center justify-center hover:bg-accent/20 transition-colors cursor-pointer arcade-btn ${i < 4 ? "opacity-100 pixel-shadow-accent" : "opacity-30"}`}
+            <CardContent className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-2.5">
+              {achievements.map((achievement) => (
+                <button
+                  type="button"
+                  key={achievement.id}
+                  onClick={() => {
+                    audio.play("click");
+                    showToast(
+                      `${achievement.title}: ${achievement.description} (${
+                        achievement.unlocked ? "Unlocked" : "Locked"
+                      })`,
+                      achievement.unlocked ? "success" : "warning",
+                    );
+                  }}
+                  aria-label={`${achievement.title} (${achievement.unlocked ? "Unlocked" : "Locked"})`}
+                  className={cn(
+                    "aspect-square min-w-0 overflow-hidden border-4 bg-background p-1.5 text-center transition-colors",
+                    achievement.unlocked
+                      ? "border-accent text-accent hover:bg-accent/10"
+                      : "border-foreground/25 text-muted-foreground opacity-45 hover:opacity-75",
+                  )}
                 >
-                  <Trophy className={`size-6 ${i < 4 ? "text-accent" : "text-muted-foreground"}`} />
-                </div>
+                  <div className="text-lg leading-none" aria-hidden="true">
+                    {achievement.unlocked ? achievement.icon : "?"}
+                  </div>
+                  <span className="mt-1 hidden truncate font-heading text-[8px] sm:block">
+                    {achievement.title}
+                  </span>
+                </button>
               ))}
             </CardContent>
           </Card>
         </aside>
 
-        {/* Content Section */}
-        <section className="lg:col-span-8 space-y-8">
-          <div className="flex flex-col md:flex-row gap-6 items-end bg-card p-8 border-4 border-foreground pixel-shadow-primary">
-            <div className="space-y-4 flex-1 w-full">
-              <label className="text-xl font-body uppercase tracking-wider text-primary">
+        <section className="min-w-0 space-y-8 xl:col-span-8">
+          <div className="flex flex-col items-end gap-4 border-4 border-foreground bg-card p-6 pixel-shadow-primary md:flex-row">
+            <div className="w-full flex-1 space-y-3">
+              <label
+                htmlFor="character-name"
+                className="font-body text-xl uppercase tracking-wider text-primary"
+              >
                 Change Character Name
               </label>
               <Input
+                ref={nameInputRef}
+                id="character-name"
                 value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleUpdateProfile()}
+                onChange={(event) => setNameInput(event.target.value)}
+                onKeyDown={(event) => event.key === "Enter" && handleUpdateProfile()}
                 placeholder="Enter new name..."
-                className="bg-background border-4 border-foreground h-16 text-2xl font-body focus-visible:ring-primary focus-visible:pixel-shadow-primary transition-shadow"
+                className="h-14 border-4 border-foreground bg-background text-2xl"
               />
             </div>
-            <Button 
+            <Button
+              type="button"
               onClick={handleUpdateProfile}
-              className="h-16 px-8 text-sm font-heading bg-primary text-primary-foreground border-4 border-foreground arcade-btn hover:bg-primary/90 pixel-shadow-primary w-full md:w-auto">
+              className="h-14 w-full bg-primary px-8 text-primary-foreground md:w-auto"
+            >
               UPDATE
             </Button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <Card onClick={handleQuickMatch} className={`bg-card border-4 border-foreground hover:pixel-shadow-secondary transition-all cursor-pointer group arcade-btn ${isMatching ? 'opacity-50 pointer-events-none' : ''}`}>
-              <CardHeader>
-                <div className="size-12 bg-secondary/20 text-secondary flex items-center justify-center mb-4 border-4 border-secondary group-hover:bg-secondary group-hover:text-secondary-foreground transition-colors">
-                  {isMatching ? <Loader2 className="size-6 animate-spin" /> : <Sword className="size-6 group-hover:animate-bounce" />}
-                </div>
-                <CardTitle className="text-xl font-heading group-hover:animate-glitch text-secondary">
-                  {isMatching ? 'SEARCHING...' : 'QUICK MATCH'}
+          <GameHub
+            selectedGameId={selectedGameId}
+            onSelectGame={setSelectedGameId}
+            audio={audio}
+            onToast={showToast}
+          />
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <Card className="min-w-0 border-4 border-foreground pixel-shadow-accent">
+              <CardHeader className="min-w-0">
+                <CardTitle className="flex items-center gap-2 break-words font-heading text-base text-accent sm:text-lg">
+                  <Sparkles className="size-5 shrink-0" />
+                  NEXT QUEST
                 </CardTitle>
-                <CardDescription className="text-xl font-body mt-2">
-                  Find an arena opponent instantly.
+                <CardDescription className="mt-2 break-words text-xl">
+                  {clearedCount >= 15
+                    ? `All 15 games cleared! Replay ${nextQuest.title} for a new high score.`
+                    : `Next up: #${nextQuest.number} ${nextQuest.title} — ${nextQuest.clearTargetLabel}.`}
                 </CardDescription>
               </CardHeader>
+              <CardContent>
+                <Button
+                  type="button"
+                  className="w-full bg-accent text-accent-foreground"
+                  onClick={() => {
+                    audio.play("click");
+                    setSelectedGameId(nextQuest.id);
+                  }}
+                >
+                  PLAY {nextQuest.title}
+                </Button>
+              </CardContent>
             </Card>
 
-            <Card onClick={handleTrainDefense} className="bg-card border-4 border-foreground hover:pixel-shadow-accent transition-all cursor-pointer group arcade-btn">
-              <CardHeader>
-                <div className="size-12 bg-accent/20 text-accent flex items-center justify-center mb-4 border-4 border-accent group-hover:bg-accent group-hover:text-accent-foreground transition-colors">
-                  <Shield className="size-6 group-hover:animate-bounce" />
-                </div>
-                <CardTitle className="text-xl font-heading group-hover:animate-glitch text-accent">
-                  TRAIN DEFENSE
+            <Card className="min-w-0 border-4 border-primary">
+              <CardHeader className="min-w-0">
+                <CardTitle className="break-words font-heading text-base text-primary sm:text-lg">
+                  ARCADE STATUS
                 </CardTitle>
-                <CardDescription className="text-xl font-body mt-2">
-                  Improve defense by 5 (Costs 10 HP).
+                <CardDescription className="mt-2 break-words text-xl">
+                  {totalPlays} runs completed • {save.monsters.length}/8 monsters •{" "}
+                  {Object.keys(save.fish).length}/8 fish species • {save.unlockedCards.length} cards
                 </CardDescription>
               </CardHeader>
+              <CardContent>
+                <p className="break-words font-heading text-sm text-primary">
+                  15 GAME MODES // {clearedCount} CLEARED
+                </p>
+              </CardContent>
             </Card>
-          </div>
-
-          <div className="bg-background border-4 border-primary p-12 text-center space-y-6 relative overflow-hidden group hover:pixel-shadow-primary transition-shadow">
-            <div className="absolute inset-0 bg-primary/5 pointer-events-none group-hover:bg-primary/10 transition-colors" />
-            <h2 className="text-3xl md:text-4xl font-heading tracking-widest text-primary group-hover:animate-glitch relative z-10">
-              LIMITED EVENT!
-            </h2>
-            <p className="text-2xl font-body uppercase text-foreground/90 relative z-10">
-              The Dragon Cave is open for 48 hours. Requires Level 5.
-            </p>
-            <div className="flex justify-center gap-4 relative z-10 pt-4">
-              <Button onClick={handleEnterCave} size="lg" className="px-12 py-8 text-xl font-heading bg-destructive text-destructive-foreground border-4 border-foreground arcade-btn hover:bg-destructive/90 pixel-shadow-primary">
-                ENTER CAVE
-              </Button>
-            </div>
           </div>
         </section>
       </main>
 
-      <footer className="max-w-6xl mx-auto mt-24 text-center text-muted-foreground text-xl font-body uppercase tracking-[0.2em] border-t-4 border-foreground/20 pt-8 pb-12">
-        <p>&copy; 2026 8-BIT UI PROJECT // MADE WITH PIXELS AND PASSION</p>
+      <footer className="mx-auto mt-16 max-w-6xl border-t-4 border-foreground/20 pb-8 pt-6 text-center font-body text-sm uppercase tracking-[0.08em] text-muted-foreground sm:text-xl sm:tracking-[0.2em]">
+        © 2026 8-BIT ADVENTURE // 15-GAME RETRO ARCADE
       </footer>
+
+      <InventoryModal
+        open={inventoryOpen}
+        onOpenChange={setInventoryOpen}
+        save={save}
+        audio={audio}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        crtEnabled={save.settings.crtEnabled}
+        soundEnabled={save.settings.soundEnabled}
+        onToggleCrt={toggleCrt}
+        onToggleSound={handleToggleSound}
+        onResetSave={handleResetSave}
+        audio={audio}
+      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ArcadeProvider>
+      <ArcadeShell />
+    </ArcadeProvider>
   );
 }
