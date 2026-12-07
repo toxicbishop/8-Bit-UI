@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { extractHeightClasses } from "@/components/ui/8bit/lib/class-utils";
 import {
   type BitProgressProps,
   Progress,
@@ -24,6 +25,7 @@ const XpBar = React.forwardRef<React.ComponentRef<typeof Progress>, XpBarProps>(
     ref,
   ) => {
     const isLevelUp = (value ?? 0) >= max;
+    const heightClasses = extractHeightClasses(className);
 
     return (
       <div className={cn("relative", className)}>
@@ -34,7 +36,7 @@ const XpBar = React.forwardRef<React.ComponentRef<typeof Progress>, XpBarProps>(
           value={value}
           max={max}
           variant={variant}
-          className={cn(isLevelUp && "animate-pulse")}
+          className={cn(heightClasses, isLevelUp && "animate-pulse")}
           progressBg={progressBg}
         />
         {isLevelUp && (

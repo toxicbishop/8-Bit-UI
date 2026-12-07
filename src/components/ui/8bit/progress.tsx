@@ -3,6 +3,7 @@ import * as ProgressPrimitive from "@radix-ui/react-progress";
 import { type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
+import { extractHeightClasses } from "@/components/ui/8bit/lib/class-utils";
 import { progressVariants } from "@/components/ui/8bit/progress-variants";
 
 import "@/components/ui/8bit/styles/retro.css";
@@ -24,8 +25,7 @@ const Progress = React.forwardRef<
     { className, font, variant, value, max = 100, progressBg, ...props },
     ref,
   ) => {
-    const heightMatch = className?.match(/h-(\d+|\[.*?\])/);
-    const heightClass = heightMatch ? heightMatch[0] : "h-2";
+    const heightClasses = extractHeightClasses(className);
     const safeMax = max > 0 ? max : 100;
     const percent = Math.max(0, Math.min(100, ((value || 0) / safeMax) * 100));
     const filledSquares = Math.round((percent / 100) * 20);
@@ -37,7 +37,7 @@ const Progress = React.forwardRef<
           data-slot="progress"
           className={cn(
             "bg-primary/20 relative w-full overflow-hidden",
-            heightClass,
+            heightClasses.length > 0 ? heightClasses : "h-2",
             font !== "normal" && "retro",
           )}
           value={value}
