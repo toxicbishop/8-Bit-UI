@@ -79,10 +79,12 @@ function ArcadeShell() {
     };
   }, []);
 
+  const { toggle: toggleRawAudio } = rawAudio;
+
   const handleToggleSound = useCallback(() => {
-    rawAudio.toggle();
+    toggleRawAudio();
     toggleSound();
-  }, [rawAudio, toggleSound]);
+  }, [toggleRawAudio, toggleSound]);
 
   const audio: AudioApi = useMemo(
     () => ({

@@ -84,13 +84,15 @@ export function GameHub({
   }, [save.achievements]);
 
   const selectedGame = useMemo(() => getGameById(selectedGameId), [selectedGameId]);
+  const { music, stopMusic } = audio;
+  const activeTrack = selectedGame ? selectedGame.id : "hub";
 
   useEffect(() => {
-    audio.music(selectedGame ? selectedGame.id : "hub");
+    music(activeTrack);
     return () => {
-      audio.stopMusic();
+      stopMusic();
     };
-  }, [audio, selectedGame]);
+  }, [activeTrack, music, stopMusic]);
 
   const clearedCount = useMemo(
     () => GAMES.filter((game) => save.records[game.id]?.cleared).length,
