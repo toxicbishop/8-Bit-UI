@@ -1,22 +1,57 @@
-# 8-Bit UI
+# 8-Bit UI — 8-Bit Adventure Arcade
 
-A retro-themed dashboard built with **React**, **Vite**, and **[8bitcn/ui](https://8bitcn.com)** — a pixel-art component library on top of shadcn/ui and Tailwind CSS.
+A retro-styled RPG dashboard and **15-game browser arcade** built with **React 19**, **TypeScript**, **Vite 8**, **Tailwind CSS**, and **[8bitcn/ui](https://8bitcn.com)** — featuring hybrid HTML5 Canvas + pixel-art UI mini-games, persistent `localStorage` hero progression, deterministic offline pixel avatars, CRT scanlines, and synthesized Web Audio chiptunes.
 
-![8-Bit Adventure Dashboard](https://api.dicebear.com/9.x/pixel-art/svg?seed=8bitui&size=64)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
+[![TypeScript 5.9](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev)
+[![Tailwind CSS 3](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![8bitcn/ui](https://img.shields.io/badge/UI-8bitcn%2Fui-ff2e2e)](https://8bitcn.com)
+[![Games](https://img.shields.io/badge/Arcade-15_Games_Online-6ea820)](./docs/GAMES-GUIDE.md)
+[![Package Manager](https://img.shields.io/badge/pnpm-11-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
+![8-Bit Adventure Homepage](./public/Homepage.png)
+
+## Features
+
+- **15 Playable Retro Games** across **Easy (6)**, **Medium (7)**, and **Hard (2)** tiers with keyboard and mobile touch/pointer controls.
+- **Persistent Progression (`localStorage`):** Tracks Hero Level, XP, Defense, Hero Gold, per-game high scores and clear badges, 18 dynamic achievements, caught monsters, fish species log, unlocked cards, and persistent farm plots.
+- **Bounded Hero Perks:** Leveling up grants passive in-game bonuses (`+HP`, `-DMG`, `+BLK`) without gating runs on low HP.
+- **Synthesized Web Audio Engine:** 16 distinct chiptune tracks (hub + all 15 games), 21 retro sound effects, and a hardware-synced audio clock for *Rhythm Dungeon*.
+- **Inventory & Settings Modals:** Inspect trophies, caught monsters, fish log, cards, and farm progress, toggle CRT scanlines or sound, or reset save data cleanly.
+- **Offline-First Pixel Avatar:** Deterministic SVG pixel hero sprite generated locally from your character name.
+
+## The 15 Games
+
+| # | Game | Gameplay | Difficulty |
+| --- | --- | --- | --- |
+| 1 | **Dungeon Crawler** | Explore 3 crypt floors, fight enemies, collect gems/keys, and reach the exit | Medium |
+| 2 | **Pixel Sword Arena** | Real-time top-down arena combat with sword arcs and dash cooldowns | Medium |
+| 3 | **Dragon Cave Run** | Dodge falling stalactites & flame vents and collect gems in an endless cave | Easy |
+| 4 | **Monster Catcher** | Explore 3 habitats, battle elemental beasts, and capture species with Pixel Orbs | Medium |
+| 5 | **Space Defender** | Shoot descending alien waves and protect your base energy shields | Easy |
+| 6 | **Pixel Racer** | Dodge highway traffic and oil slicks, grab nitro boosts, and chase high scores | Easy |
+| 7 | **Tower Defense** | Place & upgrade 4 tower types to stop 8 enemy waves from reaching the castle | Hard |
+| 8 | **Platform Quest** | Jump across platforms, collect coins, stomp enemies, and clear 3 stages | Medium |
+| 9 | **Cryptic Mines** | Sweep an 8x8 tomb, flag hidden traps, and uncover buried relic chests | Easy |
+| 10 | **Wizard Spell Battle** | Time 4 cooldown spells to block/interrupt enemy casts and slay the Dread Lich | Medium |
+| 11 | **Fishing Frenzy** | Hit the moving tension bar in 60s rounds to log 8 fish species & upgrade gear | Easy |
+| 12 | **Pixel Farm Builder** | Plant crops, water plots, buy upgrades, and unlock 3 farm areas | Medium |
+| 13 | **Card Quest** | Build a 12-card deck of Heroes, Weapons, and Spells for 3-energy turn duels | Hard |
+| 14 | **Rhythm Dungeon** | Strike beat-synced notes across 3 BPM floors to attack and dodge guardians | Medium |
+| 15 | **Retro Puzzle Room** | Conquer 4 sequential chambers: Pattern, Coupled Switches, Sokoban, and Key Maze | Easy |
 
 ## Tech Stack
 
 | Tool | Purpose |
-|---|---|
-| [React 19](https://react.dev) | UI framework |
-| [Vite 7](https://vite.dev) | Build tool & dev server |
-| [8bitcn/ui](https://8bitcn.com) | Pixel-art 8-bit components |
-| [shadcn/ui](https://ui.shadcn.com) | Base component primitives |
-| [Tailwind CSS 3](https://tailwindcss.com) | Utility-first styling |
-| [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) | Retro pixel font |
-| TypeScript | Type safety |
+| --- | --- |
+| [React 19](https://react.dev) + TypeScript 5.9 | Component UI, hooks, and strict static typing |
+| [Vite 8](https://vite.dev) | Dev server and production bundle |
+| [8bitcn/ui](https://8bitcn.com) + Radix UI | Pixel-art buttons, cards, inputs, badges, dialogs, tabs, and HUD bars |
+| [Tailwind CSS 3.4](https://tailwindcss.com) | Custom `6px` pixel borders, retro color palette, and CRT scanlines |
+| HTML5 Canvas + Web Audio API | 60fps real-time games and synthesized 16-track chiptune audio |
+| Node 24 (`node --test`) | Native TypeScript unit tests for store, audio, puzzle, and strategy logic |
 
 ## Getting Started
 
@@ -26,64 +61,35 @@ pnpm install
 
 # Start dev server
 pnpm dev
+
+# Run unit tests (Node 24+)
+node --test tests/*.test.ts
+
+# Typecheck + production build
+pnpm run build
+
+# Lint codebase
+pnpm run lint
 ```
 
-Open [http://localhost:5173](http://localhost:5173) to view the app.
+Open [http://localhost:5173/8-Bit-UI/](http://localhost:5173/8-Bit-UI/) after starting the dev server.
 
-## Project Structure
+## Documentation
 
-```
-src/
-├── main.tsx                    # App entry point
-├── index.css                   # Tailwind directives + shadcn CSS variables
-├── App.tsx                     # Main dashboard page
-│
-├── lib/
-│   └── utils.ts                # cn() utility (clsx + tailwind-merge)
-│
-├── types/
-│   └── index.ts                # Shared TypeScript types
-│
-└── components/
-    └── ui/
-        ├── base/               # shadcn base primitives
-        │   ├── badge.tsx       + badge-variants.ts
-        │   ├── button.tsx      + button-variants.ts
-        │   ├── card.tsx
-        │   ├── input.tsx
-        │   └── label.tsx
-        │
-        └── 8bit/               # 8bitcn/ui pixel-art components
-            ├── badge.tsx       + badge-variants.ts
-            ├── button.tsx      + button-variants.ts
-            ├── card.tsx        + card-variants.ts
-            ├── input.tsx       + input-variants.ts
-            └── styles/
-                └── retro.css   # Press Start 2P font import
-```
+- **[Architecture & Mermaid Diagrams](./docs/ARCHITECTURE.md)** — Component hierarchy, persistence flow, currency partitioning, and audio-clock sync.
+- **[Tech Stack & Tooling](./docs/TECH-STACK.md)** — Dependencies, hybrid Canvas/React rendering, and `8bitcn/ui` primitive architecture.
+- **[15-Game Arcade Guide](./docs/GAMES-GUIDE.md)** — Controls, clear milestones, hero perks, and achievement mechanics.
 
-## Adding New 8-bit Components
+## Adding New 8-Bit Components
 
-Use the shadcn CLI with the 8bitcn registry:
+Use the shadcn CLI with the `8bitcn` registry:
 
 ```bash
-# Add a specific component (e.g. progress bar)
 npx shadcn@latest add https://8bitcn.com/r/progress.json
 ```
 
-Browse all available components at [8bitcn.com/docs/components](https://8bitcn.com/docs/components).
-
-## Demo Features
-
-The included dashboard (`App.tsx`) demonstrates:
-
-- **Character Profile Card** — avatar, health bar, experience bar
-- **HEAL button** — increases health by 10 each click
-- **LEVEL UP button** — increments the level badge
-- **Name input** — updates the DiceBear pixel avatar in real-time
-- **Navigation bar** with animated "NEW DLC" badge
-- **Limited Event** call-to-action panel
+Browse available components at [8bitcn.com/docs/components](https://8bitcn.com/docs/components).
 
 ## License
 
-This project is licensed under the **MIT LICENCE** — see the [LICENSE](./LICENSE) file for details.
+This project is licensed under the **MIT License** — see the [LICENSE](./LICENSE) file for details.
